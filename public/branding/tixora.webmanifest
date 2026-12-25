@@ -1,0 +1,56 @@
+{
+  "id": "/",
+  "name": "TIXORA — Billetterie officielle",
+  "short_name": "TIXORA",
+  "start_url": "/fr",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#10121b",
+  "theme_color": "#10121b",
+  "icons": [
+    {
+      "src": "/branding/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/branding/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/branding/pwa-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "lang": "fr",
+  "description": "Découvrez les événements et retrouvez vos billets sur TIXORA.",
+  "shortcuts": [
+    {
+      "name": "Mes billets",
+      "url": "/fr/account",
+      "icons": [
+        {
+          "src": "/branding/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Événements",
+      "url": "/fr#events",
+      "icons": [
+        {
+          "src": "/branding/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ]
+}

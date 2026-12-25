@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
+import ts from 'typescript';
+const require=createRequire(import.meta.url);
+const read=p=>readFileSync(new URL(p,import.meta.url),'utf8');
+function load(file,imports={}){
+ const m={exports:{}};
+ new Function('require','module','exports',ts.transpile(read(file),{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}))(name=>imports[name]??require(name),m,m.exports);
+ return m.exports;
+}
+const currency=load('../src/lib/currency.ts');
+const geo=load('../src/lib/visitor-country.ts');
+const {publicVisitorIP,detectVisitorCountry}=geo;
+for(const ip of ['127.0.0.1','10.0.0.1','192.168.1.1','172.16.1.1','100.64.1.1','169.254.1.2','::1','fc00::1','fe80::1','::ffff:127.0.0.1','::ffff:192.168.1.1','2001:db8::1','8.8.8.8, 1.1.1.1','8.8.8.8:443','https://example.com',null])assert.equal(publicVisitorIP(ip),null,ip);
+assert.equal(publicVisitorIP('::ffff:8.8.8.8'),'8.8.8.8');
+assert.equal(publicVisitorIP('8.8.8.8'),'8.8.8.8');
+assert.equal(publicVisitorIP('2606:4700:4700::1111'),'2606:4700:4700::1111');
+const headers=new Headers({'x-forwarded-for':'8.8.8.8','CF-IPCountry':'MA'});
+let calls=0;
+const mock=async(url,options)=>{
+ calls++;
+ assert.equal(url,'https://api.ipinfo.io/lite/8.8.8.8/country_code');
+ assert.equal(options.headers.Authorization,'Bearer fixture');
+ assert.equal(options.redirect,'error');
+ assert.equal(options.cache,'no-store');
+ return new Response('ES\n');
+};
+assert.equal(await detectVisitorCountry(headers,{},mock),null);
+assert.equal(calls,0);
+assert.equal(await detectVisitorCountry(headers,{token:'fixture'},mock),'ES');
+assert.equal(calls,1);
+// Explicit trusted country header takes priority. Unconfigured header is ignored.
+assert.equal(await detectVisitorCountry(headers,{token:'fixture',countryHeader:'CF-IPCountry'},mock),'MA');
+assert.equal(calls,1);
+assert.equal(await detectVisitorCountry(headers,{development:true,devCountry:'GB'},mock),'GB');
+assert.equal(await detectVisitorCountry(headers,{development:false,devCountry:'GB'},mock),null);
+assert.equal(await detectVisitorCountry(new Headers({'x-forwarded-for':'127.0.0.1'}),{token:'fixture'},mock),null);
+assert.equal(calls,1);
+assert.equal(await detectVisitorCountry(headers,{token:'fixture'},async()=>new Response('XX')),null);
+assert.equal(await detectVisitorCountry(headers,{token:'fixture'},async()=>new Response('ES',{status:429})),null);
+assert.equal(await detectVisitorCountry(headers,{token:'fixture'},async()=>{throw Error('offline')}),null);
+const route=load('../src/app/api/visitor-country/route.ts',{'@/lib/visitor-country':geo});
+const old={token:process.env.TIXORA_IPINFO_TOKEN,country:process.env.TIXORA_GEO_COUNTRY_HEADER};
+delete process.env.TIXORA_IPINFO_TOKEN;delete process.env.TIXORA_GEO_COUNTRY_HEADER;
+try{
+ const res=await route.GET(new Request('https://example.test/api/visitor-country',{headers}));
+ assert.equal(res.headers.get('Cache-Control'),'private, no-store');
+ assert.deepEqual(await res.json(),{country:null});
+}finally{
+ if(old.token===undefined)delete process.env.TIXORA_IPINFO_TOKEN;else process.env.TIXORA_IPINFO_TOKEN=old.token;
+ if(old.country===undefined)delete process.env.TIXORA_GEO_COUNTRY_HEADER;else process.env.TIXORA_GEO_COUNTRY_HEADER=old.country;
+}
+const map=new Map(),session=new Map();
+globalThis.localStorage={getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v)};
+globalThis.sessionStorage={getItem:k=>session.get(k)??null,setItem:(k,v)=>session.set(k,v)};
+globalThis.window=new EventTarget();
+const pref=load('../src/lib/currency-preference.ts',{'./currency':currency});
+assert.equal(pref.readPreference(),'auto');
+let events=0;const unsubscribe=pref.subscribePreference(()=>events++);
+pref.writePreference('GBP');
+assert.equal(pref.readPreference(),'GBP');
+assert.equal(events,1);
+const reloaded=load('../src/lib/currency-preference.ts',{'./currency':currency});
+assert.equal(reloaded.readPreference(),'GBP');
+for(const country of ['ES','MA','US',null])assert.equal(currency.requestedCurrency(reloaded.readPreference(),country),'GBP');
+pref.writePreference('auto');
+assert.equal(pref.readPreference(),'auto');
+assert.equal(currency.requestedCurrency(pref.readPreference(),'ES'),'EUR');
+assert.equal(currency.requestedCurrency(pref.readPreference(),'MA'),'MAD');
+assert.equal(currency.requestedCurrency(pref.readPreference(),null),'MAD');
+unsubscribe();
+assert.equal(events,2);
+const hook=read('../src/lib/use-currency.ts');
+assert.ok(hook.includes('requestedCurrency(preference,country)'));
+assert.ok(hook.includes("if(preference!=='auto')return"));
+assert.ok(!hook.includes('navigator.language'));
+assert.ok(!hook.includes('key+language'));
+assert.ok(hook.includes("api<{country:unknown}>('visitor-country')"));
+assert.ok(read('../src/components/home.tsx').includes('value="auto"'));
+console.log('V21.1: IP validation, provider contract, fallback, trusted header, development-only simulation, cookie-free global manual choice and language independence — PASS (simulated network).');

@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import ts from 'typescript';
+const source=readFileSync(new URL('../src/lib/customer.ts',import.meta.url),'utf8');
+const js=ts.transpile(source,{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022});
+const {ticketState,filterCustomerOrders}=await import('data:text/javascript;base64,'+Buffer.from(js).toString('base64'));
+const order={id:'a',status:'paid',event:{date:'2026-12-22',status:'published'}};
+assert.equal(ticketState(order,{used:false},'2026-12-22'),'valid');
+assert.equal(ticketState(order,{used:true},'2026-12-22'),'used');
+assert.equal(ticketState(order,{used:false},'2026-12-23'),'expired');
+assert.equal(ticketState({...order,event:{...order.event,status:'archived'}},{used:false},'2026-12-22'),'expired');
+assert.equal(ticketState({...order,status:'pending'},{used:false},'2026-12-22'),'unavailable');
+const orders=[order,{id:'b',status:'pending'},{id:'c',status:'cancelled'}];
+for(const [filter,length] of [['all',3],['paid',1],['pending',1],['cancelled',1]])assert.equal(filterCustomerOrders(orders,filter).length,length);
+console.log('V11: customer filters, QR ticket states — 9 cases PASS');

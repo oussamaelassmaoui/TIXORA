@@ -1,0 +1,17 @@
+{
+  "id": "/pro/",
+  "name": "TIXORA PRO — Espace équipe",
+  "short_name": "TIXORA PRO",
+  "start_url": "/pro/fr",
+  "scope": "/pro/",
+  "display": "standalone",
+  "background_color": "#17132b",
+  "theme_color": "#17132b",
+  "lang": "fr",
+  "description": "Accès professionnel pour administrateurs, gestionnaires, organisateurs et contrôleurs TIXORA.",
+  "icons": [
+    {"src": "/branding/pro-icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "/branding/pro-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "/branding/pro-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}

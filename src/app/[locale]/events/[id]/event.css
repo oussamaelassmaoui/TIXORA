@@ -1,0 +1,19 @@
+.seo-event{width:min(960px,calc(100% - 32px));margin-inline:auto;padding-bottom:40px;overflow-wrap:anywhere}
+.seo-event-nav{display:flex;justify-content:space-between;align-items:center;gap:16px;padding-block:22px}
+.seo-event-nav .tixora-brand-logo{width:min(210px,40vw)}
+.seo-back{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--accent);text-align:end}
+[dir=rtl] .seo-back svg{transform:rotate(180deg)}
+.seo-event-card{border:1px solid var(--border);background:var(--panel);border-radius:24px;overflow:hidden}
+.seo-event-cover{display:block;width:100%;height:clamp(190px,39vw,420px);object-fit:cover}
+.seo-content{padding:clamp(20px,4vw,42px);min-width:0}
+.seo-category{font-size:14px;font-weight:700;color:var(--accent);margin-bottom:10px}
+.seo-content h1{font-size:clamp(28px,5vw,54px);font-weight:850;line-height:1.13;margin-bottom:20px}
+.seo-facts{display:flex;gap:14px 24px;flex-wrap:wrap;color:var(--muted)}
+.seo-facts span{display:flex;align-items:center;gap:8px;min-width:0}.seo-facts svg{flex-shrink:0;color:var(--accent)}
+.seo-description{white-space:pre-wrap;margin-block:24px;line-height:1.75;color:#ded9e8}
+.seo-booking{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:20px;margin-top:25px;padding:20px;border:1px solid var(--border);border-radius:16px;background:#211a30}
+.seo-booking>div{display:flex;flex-direction:column;gap:3px}.seo-booking small{color:var(--muted)}.seo-booking strong{font-size:28px;color:var(--accent)}
+.seo-stock{color:#90e5b4}.seo-sold{color:#fbbf86}.seo-booking .btn{white-space:normal;text-align:center}
+.seo-rates{margin-top:16px;list-style:none;padding:0}.seo-rates li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:12px;padding-block:12px;border-bottom:1px solid var(--border)}.seo-rates small{color:var(--muted)}
+.seo-footer{padding-top:20px;color:var(--muted);text-align:center}.seo-footer a{color:var(--accent)}
+@media(max-width:480px){.seo-booking .btn{width:100%}.seo-event-nav{gap:8px}.seo-back{font-size:12px}.seo-rates li{grid-template-columns:1fr auto}.seo-rates small{grid-column:1/-1}}

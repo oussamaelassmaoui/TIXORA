@@ -1,0 +1,61 @@
+name: TIXORA Cloudflare
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: 'Deploy only after manual authorization and backend checks'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.1'
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: node --test tests/*.test.mjs
+      - run: npm run cf:build
+      - run: test -f .open-next/worker.js && test -d .open-next/assets
+      - run: npm run cf:dry-run
+      - name: Workers runtime smoke test (no backend, no production data)
+        shell: bash
+        run: |
+          npm run cf:preview -- --ip 127.0.0.1 --port 8787 > preview.log 2>&1 &
+          preview_pid=$!
+          trap 'kill "$preview_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..40}; do
+            if curl -fsS -o /dev/null http://127.0.0.1:8787/fr; then
+              break
+            fi
+            sleep 2
+          done
+          node tests/cloudflare-preview.mjs http://127.0.0.1:8787 --expect-offline || { cat preview.log; exit 1; }
+  deploy:
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy && github.ref == 'refs/heads/main'
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: cloudflare-production
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.1'
+          cache: npm
+      - run: npm ci
+      - run: npm run cf:build
+      - run: npm run cf:deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

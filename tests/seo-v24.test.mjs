@@ -4,9 +4,9 @@ import {createRequire} from 'node:module';
 import ts from 'typescript';
 const require=createRequire(import.meta.url);
 function load(file,imports={}){
- const module={exports:{}};
- new Function('require','module','exports',ts.transpile(readFileSync(new URL(file,import.meta.url),'utf8'),{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}))(key=>imports[key]??require(key),module,module.exports);
- return module.exports;
+ const compiledModule={exports:{}};
+ new Function('require','module','exports',ts.transpile(readFileSync(new URL(file,import.meta.url),'utf8'),{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}))(key=>imports[key]??require(key),compiledModule,compiledModule.exports);
+ return compiledModule.exports;
 }
 const fav=load('../src/lib/event-favorites.ts'),cal=load('../src/lib/event-calendar.ts'),events=load('../src/lib/events.ts');
 const seo=load('../src/lib/event-seo.ts',{'./event-favorites':fav,'./event-calendar':cal,'./events':events});

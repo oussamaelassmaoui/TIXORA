@@ -10,6 +10,8 @@ export interface EventRecord {
   ticket_details?:{time?:string;address?:string;organizer?:string;instructions?:Localized}; ticket_categories?:TicketCategory[]; category_mode?:'shared'|'independent';
   seating_mode?:'free'|'auto'|'choice'; seat_hold_minutes?:number; seat_row_size?:number;
   is_featured?:boolean;
+  // Optional legacy V22 API fields. Absence must never enable registration.
+  waitlist_enabled?:boolean;waitlist_minutes?:number;
   cancel_hours?:number;allow_partial_refunds?:boolean;
   city: Localized; venue: Localized; date: string; price: number; image: string;
 }

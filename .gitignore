@@ -4,3 +4,17 @@ out/
 .env*
 !.env.example
 *.tsbuildinfo
+
+# Cloudflare generated output and local secret files
+.open-next/
+.wrangler/
+bundled/
+.dev.vars*
+cloudflare-env.d.ts
+# Local database files and user uploads (not source assets)
+/backend/database/*.sqlite*
+/backend/storage/app/private/
+/backups/
+/backup-*.sql
+/backup-*.sql.gz
+/preview.log

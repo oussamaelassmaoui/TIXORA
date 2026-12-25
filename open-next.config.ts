@@ -1,3 +1,4 @@
-﻿import { defineCloudflareConfig } from "@opennextjs/cloudflare";
+import { defineCloudflareConfig } from '@opennextjs/cloudflare';
 
-export default defineCloudflareConfig();
+// Business data and PDF generation stay in Laravel. No persistent Worker cache required.
+export default defineCloudflareConfig({});

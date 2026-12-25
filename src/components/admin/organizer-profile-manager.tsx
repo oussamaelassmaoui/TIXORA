@@ -23,7 +23,10 @@ export default function OrganizerProfileManager({locale,admin}:{locale:Locale;ad
    setRows(values);setSelected(old=>values.some(v=>v.id===old)?old:values[0]?.id??0);
   }catch{setError(locale==='ar'?'تعذر تحميل ملفات المنظمين.':'Impossible de charger les profils.');}finally{setLoading(false);}
  },[locale]);
- useEffect(()=>{void load();},[load]);
+ useEffect(()=>{
+  const timer=window.setTimeout(()=>{void load();},0);
+  return()=>window.clearTimeout(timer);
+ },[load]);
  const entry=rows?.find(r=>r.id===selected),p=entry?.profile;
  async function save(e:FormEvent<HTMLFormElement>){
   e.preventDefault();if(!entry||lock.current)return;lock.current=true;setSaving(true);setError('');setNotice('');

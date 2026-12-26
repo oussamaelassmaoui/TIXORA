@@ -21,3 +21,36 @@ Artisan::command('tixora:expire-seats', function () {
  $this->info('Expired reservations: '.\App\Services\SeatInventory::sweep());
 })->purpose('Release expired numbered-seat reservations');
 \Illuminate\Support\Facades\Schedule::command('tixora:expire-seats')->everyMinute()->withoutOverlapping();
+
+// Inventory only: old files are deliberately retained until an operator reviews backups and references.
+Artisan::command('tixora:images-audit {--list : List unreferenced generated paths}', function () {
+    $referenced=[];
+    foreach (\Illuminate\Support\Facades\DB::table('events')->select('image')->cursor() as $row) {
+        if(is_string($row->image)&&preg_match('#^/api/covers/[a-f0-9]{32}\.(jpg|png|webp)$#D',$row->image))$referenced[$row->image]=true;
+    }
+    foreach (\Illuminate\Support\Facades\DB::table('organizer_profiles')->select('logo','cover')->cursor() as $row) {
+        foreach ([$row->logo,$row->cover] as $value) if(is_string($value)&&preg_match('#^/api/covers/[a-f0-9]{32}\.(jpg|png|webp)$#D',$value))$referenced[$value]=true;
+    }
+    foreach (['local','public'] as $disk) {
+        $count=0;$unreferenced=0;
+        foreach (\Illuminate\Support\Facades\Storage::disk($disk)->allFiles('event-covers') as $path) {
+            if(!preg_match('#^event-covers/[a-f0-9]{32}\.(jpg|png|webp)$#D',$path))continue;
+            $count++;
+            if(isset($referenced['/api/covers/'.basename($path)]))continue;
+            $unreferenced++;
+            if($this->option('list'))$this->line($disk.': '.$path);
+        }
+        $this->info($disk.': '.$count.' files, '.$unreferenced.' without a current DB reference (retained).');
+    }
+    $this->info('Read-only inventory; no files or records deleted.');
+})->purpose('Count and optionally list unreferenced image files without deleting anything');
+
+// CLI-only smoke test with synthetic data, no database writes or real ticket identifiers.
+Artisan::command('tixora:pdf-check', function () {
+    try {
+        $bytes=app(\App\Services\TicketPdf::class)->selfTest();
+        $this->info('PDF renderer OK: '.$bytes.' bytes.');return 0;
+    } catch (\Throwable $e) {
+        $this->error('PDF renderer failed. See the TIXORA PDF generation failed entry in Laravel logs.');return 1;
+    }
+})->purpose('Check the portable PDF renderer without accessing customer data');

@@ -8,6 +8,7 @@ return [
     'website'=>env('EVENTORA_WEBSITE'),
     'support_email'=>env('EVENTORA_SUPPORT_EMAIL'),
     'support_phone'=>env('EVENTORA_SUPPORT_PHONE'),
+    'pdf_renderer' => env('TIXORA_PDF_RENDERER'),
     'node_binary' => env('EVENTORA_NODE_BINARY', 'node'),
     'ticket_auto_email' => env('EVENTORA_TICKET_AUTO_EMAIL', true),
 ];

@@ -1,14 +1,25 @@
 import { NextRequest, NextResponse } from 'next/server';
+import {MAX_TICKET_PDF_BYTES,validTicketPdf} from '@/lib/ticket-pdf';
 
 const COOKIE='eventora_session';
 const CUSTOMER_COOKIE='tixora_customer_session';
 const allowed: Record<string,RegExp[]> = {
- GET:[/^organizers(?:\/[a-z0-9-]{1,64})?$/,/^admin\/organizer-profiles$/,/^events\/[0-9a-f-]+\/seats$/,/^admin\/events\/[0-9a-f-]+\/seating$/,/^admin\/finance(?:\/[0-9a-f-]+)?$/,/^currency-rates$/, /^admin\/security$/, /^admin\/translation-usage$/, /^translation-languages$/, /^translations\/[a-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,2}$/, /^event-categories$/, /^customer\/orders$/, /^customer\/orders\/[0-9a-f-]+\/pdf$/, /^customer\/orders\/[0-9a-f-]+\/tickets\/[A-F0-9]{48}\/pdf$/, /^admin\/me$/, /^admin\/check-ins$/, /^covers\/[a-f0-9]{32}\.(jpg|png)$/, /^admin\/orders\/[0-9a-f-]+\/pdf$/, /^health$/, /^events$/, /^admin\/data$/, /^admin\/tickets\/[A-F0-9]{48}\/pdf$/],
- POST:[/^admin\/finance\/[0-9a-f-]+\/settlements(?:\/[0-9a-f-]+\/void)?$/,/^admin\/event-categories$/, /^customer\/orders\/[0-9a-f-]+\/(refund|cancel)$/, /^admin\/orders\/[0-9a-f-]+\/refund$/, /^admin\/refunds\/[0-9a-f-]+\/confirm$/, /^promo\/quote$/, /^admin\/promos$/, /^customer\/(request-code|verify-code|logout)$/, /^admin\/staff\/[0-9a-f-]+\/password$/, /^orders\/[0-9a-f-]+\/pdf$/, /^login$/, /^logout$/, /^orders$/, /^admin\/events$/, /^admin\/orders\/[0-9a-f-]+\/(cash|cancel|ticket-email)$/, /^admin\/staff$/, /^admin\/check-in$/],
+ GET:[/^organizers(?:\/[a-z0-9-]{1,64})?$/,/^admin\/organizer-profiles$/,/^events\/[0-9a-f-]+\/seats$/,/^admin\/events\/[0-9a-f-]+\/seating$/,/^admin\/finance(?:\/[0-9a-f-]+)?$/,/^currency-rates$/, /^admin\/security$/, /^admin\/translation-usage$/, /^translation-languages$/, /^translations\/[a-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,2}$/, /^event-categories$/, /^customer\/orders$/, /^customer\/orders\/[0-9a-f-]+\/pdf$/, /^customer\/orders\/[0-9a-f-]+\/tickets\/[A-F0-9]{48}\/pdf$/, /^admin\/me$/, /^admin\/check-ins$/, /^covers\/[a-f0-9]{32}\.(jpg|png|webp)$/, /^admin\/orders\/[0-9a-f-]+\/pdf$/, /^health$/, /^events$/, /^admin\/data$/, /^admin\/tickets\/[A-F0-9]{48}\/pdf$/],
+ POST:[/^admin\/events\/[0-9a-f-]+\/multipart$/,/^admin\/organizer-profiles\/[0-9]+\/multipart$/,/^admin\/finance\/[0-9a-f-]+\/settlements(?:\/[0-9a-f-]+\/void)?$/,/^admin\/event-categories$/, /^customer\/orders\/[0-9a-f-]+\/(refund|cancel)$/, /^admin\/orders\/[0-9a-f-]+\/refund$/, /^admin\/refunds\/[0-9a-f-]+\/confirm$/, /^promo\/quote$/, /^admin\/promos$/, /^customer\/(request-code|verify-code|logout)$/, /^admin\/staff\/[0-9a-f-]+\/password$/, /^orders\/[0-9a-f-]+\/pdf$/, /^login$/, /^logout$/, /^orders$/, /^admin\/events$/, /^admin\/orders\/[0-9a-f-]+\/(cash|cancel|ticket-email)$/, /^admin\/staff$/, /^admin\/check-in$/],
  PUT:[/^admin\/organizer-profiles\/[0-9]+$/,/^admin\/events\/[0-9a-f-]+\/seating$/,/^admin\/event-categories\/[a-z0-9_]{1,20}$/, /^admin\/events\/[0-9a-f-]+$/],
  PATCH:[/^admin\/events\/[0-9a-f-]+\/seating\/block$/,/^admin\/finance\/[0-9a-f-]+\/rate$/,/^admin\/event-categories\/[a-z0-9_]{1,20}\/status$/, /^admin\/promos\/[0-9a-f-]+$/, /^admin\/events\/[0-9a-f-]+\/status$/, /^admin\/staff\/[0-9a-f-]+$/],
 };
 const response=(body:unknown,status=200)=>NextResponse.json(body,{status,headers:{'Cache-Control':'no-store'}});
+// Bound streamed request bytes before buffering, even when Content-Length is absent.
+async function readBody(req:Pick<Request,'headers'|'body'>,limit:number):Promise<ArrayBuffer|null>{
+ const length=req.headers.get('content-length');
+ if(length!==null&&Number(length)>limit)return null;
+ const reader=req.body?.getReader();if(!reader)return new ArrayBuffer(0);
+ const chunks:Uint8Array[]=[];let total=0;
+ try{while(true){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>limit){await reader.cancel();return null;}chunks.push(value);}}
+ finally{reader.releaseLock();}
+ const bytes=new Uint8Array(total);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}return bytes.buffer;
+}
 async function handle(req:NextRequest,context:{params:Promise<{path:string[]}>}){
  const {path}=await context.params;const endpoint=path.join('/');
  if(!allowed[req.method]?.some(r=>r.test(endpoint)))return response({message:'Not found'},404);
@@ -22,22 +33,43 @@ async function handle(req:NextRequest,context:{params:Promise<{path:string[]}>})
  const cookie=customer?CUSTOMER_COOKIE:COOKIE;
  const token=req.cookies.get(cookie)?.value;
  if((endpoint.startsWith('admin/')||endpoint==='logout'||(customer&&!publicCustomer&&endpoint!=='customer/logout'))&&!token)return response({message:'Authentication required'},401);
- const headers:Record<string,string>={Accept:'application/json'};
+ const pdf=endpoint.endsWith('/pdf');
+ const pdfRef=pdf?crypto.randomUUID().replaceAll('-',''):undefined;
+ const headers:Record<string,string>={Accept:pdf?'application/json, application/pdf':'application/json'};
+ if(pdfRef)headers['X-Tixora-Pdf-Ref']=pdfRef;
  if(token&&(endpoint.startsWith('admin/')||endpoint==='logout'||(customer&&!publicCustomer)))headers.Authorization='Bearer '+token;
- let body:string|undefined;
+ let body:string|ArrayBuffer|undefined;
  if(!['GET','HEAD'].includes(req.method)){
-  body=await req.text();
-  if(body.length>(endpoint.startsWith('admin/organizer-profiles/')?5500000:endpoint.startsWith('admin/events')?2900000:32000))return response({message:'Request too large'},413);
-  if(body)headers['Content-Type']='application/json';
+  const type=req.headers.get('content-type')??'';
+  const multipart=/^multipart\/form-data;/i.test(type);
+  const imageRoute=req.method==='POST'&&(endpoint==='admin/events'||endpoint.endsWith('/multipart'));
+  if((multipart&&!imageRoute)||(endpoint.endsWith('/multipart')&&!multipart))return response({message:'Unsupported content type'},415);
+  if(multipart&&!/;\s*boundary=(?:"[^"]+"|[^;\s]+)/i.test(type))return response({message:'Missing multipart boundary'},400);
+  const limit=multipart?900*1024:imageRoute||endpoint.startsWith('admin/events/')||endpoint.startsWith('admin/organizer-profiles/')?65536:32000;
+  try{const bytes=await readBody(req,limit);if(bytes===null)return response({message:'Request too large'},413);if(bytes.byteLength){body=multipart?bytes:new TextDecoder().decode(bytes);headers['Content-Type']=multipart?type:'application/json';}}catch{return response({message:'Invalid request body'},400);}
  }
  try{
   const base=(process.env.LARAVEL_API_URL??'http://127.0.0.1:8000/api').replace(/\/$/,'');
   const upstream=await fetch(base+'/'+endpoint,{method:req.method,headers,body,cache:'no-store',signal:AbortSignal.timeout(endpoint.endsWith('/pdf')?40000:endpoint==='customer/request-code'||endpoint.startsWith('translations/')||endpoint.startsWith('admin/events')||endpoint.startsWith('admin/event-categories')||endpoint.startsWith('admin/organizer-profiles/')?30000:12000),redirect:'error'});
-  if(endpoint.startsWith('covers/')&&upstream.ok&&/^image\/(jpeg|png)$/.test(upstream.headers.get('content-type')??''))return new NextResponse(await upstream.arrayBuffer(),{headers:{'Content-Type':upstream.headers.get('content-type')!,'Cache-Control':'public, max-age=86400','X-Content-Type-Options':'nosniff'}});
-  if(endpoint.endsWith('/pdf')&&upstream.ok&&upstream.headers.get('content-type')?.startsWith('application/pdf')){
-   return new NextResponse(await upstream.arrayBuffer(),{status:200,headers:{'Content-Type':'application/pdf','Content-Disposition':upstream.headers.get('content-disposition')??'attachment; filename="TIXORA-billet.pdf"','Cache-Control':'private, no-store'}});
+  if(endpoint.startsWith('covers/')&&upstream.ok&&/^image\/(jpeg|png|webp)$/.test(upstream.headers.get('content-type')??''))return new NextResponse(await upstream.arrayBuffer(),{headers:{'Content-Type':upstream.headers.get('content-type')!,'Cache-Control':'public, max-age=86400','X-Content-Type-Options':'nosniff'}});
+  if(pdf){
+   const fail=(status:number,reason:string)=>{
+    console.warn('TIXORA PDF proxy',{reference:pdfRef,status,upstreamStatus:upstream.status,reason});
+    const result=NextResponse.json({message:'Ticket PDF unavailable',reference:pdfRef},{status,headers:{'Cache-Control':'private, no-store','X-Tixora-Pdf-Ref':pdfRef!,'X-Content-Type-Options':'nosniff'}});
+    if(status===401&&(customer||endpoint.startsWith('admin/')))result.cookies.delete(cookie);
+    return result;
+   };
+   if(!upstream.ok){await upstream.body?.cancel().catch(()=>{});return fail(upstream.status>=500?502:upstream.status,'upstream_status');}
+   if(!/^application\/pdf(?:;|$)/i.test(upstream.headers.get('content-type')??'')){await upstream.body?.cancel().catch(()=>{});return fail(502,'unexpected_content_type');}
+   const bytes=await readBody(upstream,MAX_TICKET_PDF_BYTES);
+   if(!bytes||!validTicketPdf(bytes)){await upstream.body?.cancel().catch(()=>{});return fail(502,'invalid_pdf');}
+   const individual=endpoint.includes('/tickets/');
+   const filename=individual?'TIXORA-billet-'+path[path.length-2].slice(0,12)+'.pdf':'TIXORA-billets.pdf';
+   const mode=req.nextUrl.searchParams.get('view')==='inline'?'inline':'attachment';
+   return new NextResponse(bytes,{status:200,headers:{'Content-Type':'application/pdf','Content-Disposition':mode+'; filename="'+filename+'"','Content-Length':String(bytes.byteLength),'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','X-Tixora-Pdf-Ref':pdfRef!}});
   }
-  const data=await upstream.json().catch(()=>({message:'Invalid API response'}));
+  const data=await upstream.json().catch(()=>null);
+  if(data===null)return response({message:upstream.status===413?'Image request too large for the hosting server':'Invalid response from the hosting server'},upstream.ok?502:upstream.status);
   if(endpoint==='customer/verify-code'&&upstream.ok){
    if(typeof data.token!=='string'||!(/^[a-f0-9]{64}$/).test(data.token)||![28800,2592000].includes(data.expiresIn))return response({message:'Invalid customer session'},502);
    const result=response({email:data.email});
@@ -54,6 +86,9 @@ async function handle(req:NextRequest,context:{params:Promise<{path:string[]}>})
   if(endpoint==='logout'||(upstream.status===401&&(endpoint.startsWith('admin/')||endpoint==='login')))result.cookies.delete(COOKIE);
   if((endpoint==='customer/logout'&&upstream.ok)||(customer&&upstream.status===401))result.cookies.delete(CUSTOMER_COOKIE);
   return result;
- }catch{return response({message:'Laravel API unavailable. Start the backend.'},503);}
+ }catch(error){
+  if(pdfRef){const timeout=error instanceof Error&&(error.name==='TimeoutError'||error.name==='AbortError');const status=timeout?504:503;console.warn('TIXORA PDF proxy',{reference:pdfRef,status,reason:timeout?'timeout':'network_or_body'});return NextResponse.json({message:'Ticket PDF unavailable',reference:pdfRef},{status,headers:{'Cache-Control':'private, no-store','X-Tixora-Pdf-Ref':pdfRef,'X-Content-Type-Options':'nosniff'}});}
+  return response({message:'Laravel API unavailable. Start the backend.'},503);
+ }
 }
 export {handle as GET,handle as POST,handle as PUT,handle as PATCH};

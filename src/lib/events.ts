@@ -39,7 +39,7 @@ export const formatDate = (date:string, locale:Locale, language:string=locale) =
 
 export type OrganizerIdentity={slug:string;name:string;logo:string|null;verified:boolean};
 export const organizerSlug=(value:unknown):value is string=>typeof value==='string'&&value.length<=64&&/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value);
-export const organizerImage=(value:unknown):string|null=>typeof value==='string'&&/^\/api\/covers\/[a-f0-9]{32}\.(jpg|png)$/.test(value)?value:null;
+export const organizerImage=(value:unknown):string|null=>typeof value==='string'&&(/^\/api\/covers\/[a-f0-9]{32}\.(jpg|png|webp)$/.test(value)||(value.length<=2800000&&/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(value)))?value:null;
 export function parseOrganizerIdentity(value:unknown):OrganizerIdentity|null{
  if(!value||typeof value!=='object')return null;
  const v=value as Record<string,unknown>;

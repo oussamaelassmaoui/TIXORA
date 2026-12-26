@@ -8,6 +8,7 @@ import CustomerRefund from './customer-refund';
 import EventCalendar from './event-calendar';
 import {activeQuantity,refundLabel} from '@/lib/refunds';
 import BrandLogo from '@/components/brand-logo';
+import {fetchTicketPdf,pdfErrorText,saveTicketPdf,TicketPdfError} from '@/lib/ticket-pdf';
 import {api,ApiError} from '@/lib/api';
 import {formatDate,type Locale} from '@/lib/events';
 import {filterCustomerOrders,ticketState,type CustomerData,type CustomerOrder,type CustomerOrderStatus,type CustomerTicket} from '@/lib/customer';
@@ -25,6 +26,8 @@ export default function CustomerAccount({locale}:{locale:Locale}){
  const [seconds,setSeconds]=useState(0),[filter,setFilter]=useState<'all'|'refunds'|CustomerOrderStatus>('all');
  const [downloadBusy,setDownloadBusy]=useState(''),[qr,setQr]=useState<{orderId:string;code:string;number:number}|null>(null);
  const [qrSrc,setQrSrc]=useState('');
+ const [savedPdf,setSavedPdf]=useState<{orderId:string;code?:string;url:string}|null>(null);
+ useEffect(()=>()=>{if(savedPdf)URL.revokeObjectURL(savedPdf.url);},[savedPdf]);
  const requestVersion=useRef(0),lock=useRef(false),loggingOut=useRef(false),downloadLock=useRef(false),dialog=useRef<HTMLDialogElement>(null);
  const refresh=useCallback(async ()=>{
   if(loggingOut.current)return;
@@ -36,7 +39,7 @@ export default function CustomerAccount({locale}:{locale:Locale}){
    setData(result);setLoadFailed(false);setError('');
   }catch(e){
    if(version!==requestVersion.current)return;
-   if(e instanceof ApiError&&e.status===401){setData(null);setLoadFailed(false);setError('');}
+   if(e instanceof ApiError&&e.status===401){setData(null);setSavedPdf(null);setLoadFailed(false);setError('');}
    else {setLoadFailed(true);setError(strings[locale].network);}
   }finally{if(version===requestVersion.current)setLoading(false);}
  },[locale]);
@@ -88,7 +91,7 @@ export default function CustomerAccount({locale}:{locale:Locale}){
   if(lock.current)return;lock.current=true;loggingOut.current=true;setBusy(true);requestVersion.current++;
   try{
    await api('customer/logout','POST');
-   requestVersion.current++;dialog.current?.close();setQr(null);setData(null);setEmail('');setCode('');setChallenge('');setRemember(false);setSeconds(0);setLoading(false);setLoadFailed(false);setError('');
+   requestVersion.current++;dialog.current?.close();setQr(null);setSavedPdf(null);setData(null);setEmail('');setCode('');setChallenge('');setRemember(false);setSeconds(0);setLoading(false);setLoadFailed(false);setError('');
   }catch{setError(ar?'تعذر تسجيل الخروج. حاول مجدداً.':'Déconnexion non confirmée. Réessayez.');}
   finally{loggingOut.current=false;setBusy(false);lock.current=false;}
  }
@@ -96,12 +99,10 @@ export default function CustomerAccount({locale}:{locale:Locale}){
   if(downloadLock.current)return;downloadLock.current=true;setDownloadBusy(ticket?.code??o.id);setError('');
   try{
    const path='/api/customer/orders/'+encodeURIComponent(o.id)+(ticket?'/tickets/'+encodeURIComponent(ticket.code):'')+'/pdf';
-   const result=await fetch(path,{credentials:'same-origin',cache:'no-store'});
-   if(result.status===401){setData(null);throw Error('expired');}
-   if(!result.ok||!result.headers.get('content-type')?.startsWith('application/pdf'))throw Error('PDF unavailable');
-   const url=URL.createObjectURL(await result.blob()),a=document.createElement('a');a.href=url;
-   a.download='TIXORA-'+(ticket?'billet-'+ticket.code.slice(0,12):'billets-'+o.id.slice(0,8))+'.pdf';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
-  }catch{setError(t.network);}finally{downloadLock.current=false;setDownloadBusy('');}
+   const blob=await fetchTicketPdf(path);
+   const url=saveTicketPdf(blob,'TIXORA-'+(ticket?'billet-'+ticket.code.slice(0,12):'billets-'+o.id.slice(0,8))+'.pdf');
+   setSavedPdf({orderId:o.id,code:ticket?.code,url});
+  }catch(e){if(e instanceof TicketPdfError&&e.status===401){setSavedPdf(null);setData(null);}setError(pdfErrorText(e,locale));}finally{downloadLock.current=false;setDownloadBusy('');}
  }
  const money=(n:number)=>new Intl.NumberFormat(ar?'ar-MA':'fr-MA',{style:'currency',currency:'MAD'}).format(n);
  const statusText=(s:CustomerOrderStatus)=>t[s];
@@ -134,7 +135,7 @@ export default function CustomerAccount({locale}:{locale:Locale}){
      <div className="customer-order-cover"><Image src={o.event.image} alt="" fill sizes="(max-width:700px) 100vw, 220px" className="cover"/><span className={'customer-status '+o.status}>{o.refundStatus?refundLabel(o.refundStatus,locale):statusText(o.status)}</span></div>
      <div className="customer-order-content"><h2>{o.event.title[locale]}</h2><div className="customer-event-meta"><span><CalendarDays size={15}/>{formatDate(o.event.date,locale)}</span><span><MapPin size={15}/>{o.event.city[locale]} · {o.event.venue[locale]}</span></div><div className="customer-order-info"><div><small>{t.reference}</small><code dir="ltr">{o.id}</code></div><div><small>{t.quantity}</small><strong>{activeQuantity(o)} / {o.quantity} · {o.category?.[locale]??'Standard'}</strong></div><div><small>{t.total}</small><strong>{money(o.amount)}</strong>{o.refundedAmount? <small>{ar?'تم الاسترجاع':'Remboursé'} : {money(o.refundedAmount)}</small>:null}{o.refundPendingAmount? <small>{ar?'استرجاع قيد الانتظار':'À rembourser'} : {money(o.refundPendingAmount)}</small>:null}{o.promoCode&&<small>{o.promoCode} · −{money(o.discount??0)}</small>}</div></div>
      {o.status!=='cancelled'&&activeQuantity(o)>0&&o.event.status==='published'&&o.event.date>=data.today&&<EventCalendar locale={locale} event={{title:o.event.title[locale],date:o.event.date,location:[o.event.venue[locale],o.event.city[locale]].filter(Boolean).join(' · ')}}/>}
-     {o.status==='pending'&&Boolean(o.seatLabels?.length)&&<p>{ar?'المقاعد':'Places'} : <bdi>{o.seatLabels?.join(', ')}</bdi>{o.seatHoldExpiresAt&&<> · {ar?'التأكيد قبل':'À confirmer avant'} {new Intl.DateTimeFormat(ar?'ar-MA':'fr-MA',{dateStyle:'short',timeStyle:'short',timeZone:'Africa/Casablanca'}).format(new Date(o.seatHoldExpiresAt))}</>}</p>}{o.status==='paid'?<>{activeQuantity(o)>0&&<button className="btn customer-download-all" disabled={Boolean(downloadBusy)} onClick={()=>void download(o)}><Download size={17}/>{downloadBusy===o.id?t.loading:t.downloadAll}</button>}<div className="customer-tickets">{o.tickets.map((ticket,i)=>{const state=ticketState(o,ticket,data.today);return <div className="customer-ticket" key={ticket.code}><Ticket size={20}/><div><strong>{ar?'تذكرة':'Billet'} {i+1}{ticket.seatLabel&&<> · <bdi>{ticket.seatLabel}</bdi></>}</strong><small className={'ticket-state '+state}>{state==='valid'?t.valid:state==='used'?t.used:state==='cancelled'?(ar?'ملغاة':'Annulé'):t.expired}</small></div><div className="customer-ticket-actions">{state==='valid'&&<button className="customer-secondary" onClick={()=>openQr(o,ticket,i)}>{t.show}</button>}{!ticket.refundId&&<button className="customer-secondary" disabled={Boolean(downloadBusy)} onClick={()=>void download(o,ticket)}><Download size={15}/>{t.download}</button>}</div></div>;})}</div></>:<p className="customer-order-note">{o.status==='pending'?t.pendingText:t.cancelText}</p>}<CustomerRefund order={o} locale={locale} refresh={refresh}/>
+     {o.status==='pending'&&Boolean(o.seatLabels?.length)&&<p>{ar?'المقاعد':'Places'} : <bdi>{o.seatLabels?.join(', ')}</bdi>{o.seatHoldExpiresAt&&<> · {ar?'التأكيد قبل':'À confirmer avant'} {new Intl.DateTimeFormat(ar?'ar-MA':'fr-MA',{dateStyle:'short',timeStyle:'short',timeZone:'Africa/Casablanca'}).format(new Date(o.seatHoldExpiresAt))}</>}</p>}{o.status==='paid'?<>{activeQuantity(o)>0&&<button className="btn customer-download-all" disabled={Boolean(downloadBusy)} onClick={()=>void download(o)}><Download size={17}/>{downloadBusy===o.id?t.loading:t.downloadAll}</button>}{savedPdf?.orderId===o.id&&!savedPdf.code&&<a className="customer-secondary" href={savedPdf.url} target="_blank" rel="noopener noreferrer">{ar?'فتح الملف':'Ouvrir le PDF'}</a>}{activeQuantity(o)>0&&<a className="customer-secondary" href={'/api/customer/orders/'+encodeURIComponent(o.id)+'/pdf?view=inline'} target="_blank" rel="noopener noreferrer">{ar?'معاينة PDF':'Aperçu PDF'}</a>}<div className="customer-tickets">{o.tickets.map((ticket,i)=>{const state=ticketState(o,ticket,data.today);return <div className="customer-ticket" key={ticket.code}><Ticket size={20}/><div><strong>{ar?'تذكرة':'Billet'} {i+1}{ticket.seatLabel&&<> · <bdi>{ticket.seatLabel}</bdi></>}</strong><small className={'ticket-state '+state}>{state==='valid'?t.valid:state==='used'?t.used:state==='cancelled'?(ar?'ملغاة':'Annulé'):t.expired}</small></div><div className="customer-ticket-actions">{state==='valid'&&<button className="customer-secondary" onClick={()=>openQr(o,ticket,i)}>{t.show}</button>}{!ticket.refundId&&<button className="customer-secondary" disabled={Boolean(downloadBusy)} onClick={()=>void download(o,ticket)}><Download size={15}/>{t.download}</button>}{savedPdf?.orderId===o.id&&savedPdf.code===ticket.code&&!ticket.refundId&&<a className="customer-secondary" href={savedPdf.url} target="_blank" rel="noopener noreferrer">{ar?'فتح الملف':'Ouvrir le PDF'}</a>}{!ticket.refundId&&<a className="customer-secondary" href={'/api/customer/orders/'+encodeURIComponent(o.id)+'/tickets/'+encodeURIComponent(ticket.code)+'/pdf?view=inline'} target="_blank" rel="noopener noreferrer">{ar?'معاينة':'Aperçu'}</a>}</div></div>;})}</div></>:<p className="customer-order-note">{o.status==='pending'?t.pendingText:t.cancelText}</p>}<CustomerRefund order={o} locale={locale} refresh={refresh}/>
      </div>
     </article>)}</div>}
    </>}

@@ -129,7 +129,7 @@ class CustomerController extends Controller
             'promoCode'=>$o->promo_code,'discount'=>((int)($o->original_unit_price_cents??$o->unit_price_cents)-(int)$o->unit_price_cents)*(int)$o->quantity/100,
             'seatLabels'=>json_decode($o->seat_labels??'null',true),'seatHoldExpiresAt'=>$o->seat_hold_expires_at?\Illuminate\Support\Carbon::parse($o->seat_hold_expires_at)->utc()->toIso8601String():null,
             'status'=>$o->status,'createdAt'=>substr($o->created_at,0,10),'category'=>json_decode($o->ticket_category??'null',true),
-            'event'=>['title'=>json_decode($o->title,true),'city'=>json_decode($o->city,true),'venue'=>json_decode($o->venue,true),'date'=>$o->date,'image'=>$o->image,'status'=>$o->event_status],
+            'event'=>['title'=>json_decode($o->title,true),'city'=>json_decode($o->city,true),'venue'=>json_decode($o->venue,true),'date'=>$o->date,'image'=>\App\Services\ImageUploads::display($o->image)??'/images/eventora-fallback.svg','status'=>$o->event_status],
             'canCancel'=>RefundPolicy::customerAllowed($o,$e),'allowPartial'=>RefundPolicy::partial($o,$e),'cancelHours'=>RefundPolicy::hours($o,$e),
             'tickets'=>($ticketGroups->get($o->id)??collect())->map(fn($t)=>['code'=>$t->code,'used'=>$t->checked_at!==null,'refundId'=>$t->refund_id,'seatLabel'=>$t->seat_label])->values(),
         ]+RefundPolicy::fields($o);

@@ -53,6 +53,7 @@ Route::middleware(['auth:sanctum','throttle:120,1',\App\Http\Middleware\AuditSta
     });
     Route::middleware('can:eventora-organizer')->group(function () {
         Route::get('/admin/organizer-profiles',[OrganizerProfile::class,'adminIndex']);
+        Route::post('/admin/organizer-profiles/{id}/multipart',[OrganizerProfile::class,'save'])->whereNumber('id')->middleware('throttle:20,1');
         Route::put('/admin/organizer-profiles/{id}',[OrganizerProfile::class,'save'])->whereNumber('id')->middleware('throttle:20,1');
         Route::get('/admin/events/{id}/seating',[Seating::class,'adminMap']);
         Route::put('/admin/events/{id}/seating',[Seating::class,'configure']);
@@ -70,6 +71,7 @@ Route::middleware(['auth:sanctum','throttle:120,1',\App\Http\Middleware\AuditSta
     Route::middleware('can:eventora-manage')->group(function () {
     Route::get('/admin/data', [C::class,'data']);
     Route::post('/admin/events', [C::class,'createEvent']);
+    Route::post('/admin/events/{id}/multipart',[C::class,'editEvent'])->middleware('throttle:20,1');
     Route::put('/admin/events/{id}', [C::class,'editEvent']);
     Route::patch('/admin/events/{id}/status', [C::class,'eventStatus']);
     Route::post('/admin/orders/{id}/cash', [C::class,'cash']);

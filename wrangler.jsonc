@@ -1,3 +1,4 @@
+
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "tixora",
@@ -5,7 +6,22 @@
   "keep_vars": true,
   "main": ".open-next/worker.js",
   "compatibility_date": "2026-12-17",
-  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
-  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
-  "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "tixora" }]
+ "compatibility_flags": [
+  "nodejs_compat",
+  "nodejs_compat_populate_process_env",
+  "global_fetch_strictly_public"
+],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "services": [
+    {
+      "binding": "WORKER_SELF_REFERENCE",
+      "service": "tixora"
+    }
+  ],
+ "vars": {
+  "LARAVEL_API_URL": "https://api.osm.serv00.net/api"
+}
 }

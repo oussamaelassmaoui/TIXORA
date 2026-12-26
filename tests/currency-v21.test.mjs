@@ -56,7 +56,7 @@ visit(ast);
 assert.ok(payload.includes('expectedTotalCents:appliedQuote.totalCents'));
 assert.ok(!/currency|rate|estimate/i.test(payload));
 const {NextRequest}=require('next/server');
-const proxy=load('../src/app/api/[...path]/route.ts');
+const proxy=load('../src/app/api/[...path]/route.ts',{'@/lib/ticket-pdf':load('../src/lib/ticket-pdf.ts')});
 const originalFetch=globalThis.fetch;
 try{
  let count=0;

@@ -49,7 +49,8 @@ if(process.platform!=='win32'){
 const require=createRequire(import.meta.url);
 const {NextRequest}=require('next/server');
 const proxyModule={exports:{}};
-new Function('require','module','exports',ts.transpile(proxy,{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}))(require,proxyModule,proxyModule.exports);
+const pdfMod={exports:{}};new Function('module','exports',ts.transpile(read('../src/lib/ticket-pdf.ts'),{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}))(pdfMod,pdfMod.exports);
+new Function('require','module','exports',ts.transpile(proxy,{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}))(key=>key==='@/lib/ticket-pdf'?pdfMod.exports:require(key),proxyModule,proxyModule.exports);
 const originalFetch=globalThis.fetch;
 const beforeOrigin=process.env.EVENTORA_PUBLIC_ORIGIN;
 process.env.EVENTORA_PUBLIC_ORIGIN='https://example.test';

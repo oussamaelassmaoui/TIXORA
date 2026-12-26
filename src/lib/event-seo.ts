@@ -1,7 +1,7 @@
 import type {Metadata, MetadataRoute} from 'next';
 import {isEventId} from './event-favorites';
 import {eventStart} from './event-calendar';
-import {formatDate,parseOrganizerIdentity,type OrganizerIdentity,type Locale,type Localized} from './events';
+import {formatDate,parseOrganizerIdentity,organizerImage,type OrganizerIdentity,type Locale,type Localized} from './events';
 
 export type SeoEvent={id:string;organizerProfile?:OrganizerIdentity|null;title:Localized;description:Localized;city:Localized;venue:Localized;date:string;time?:string;address?:string;image:string;price:number;remaining:number;category?:Localized;rates:{name:Localized;price:number;remaining:number}[]};
 export function siteOrigin(value=process.env.TIXORA_SITE_URL||process.env.EVENTORA_PUBLIC_ORIGIN):string|null{
@@ -18,7 +18,8 @@ export function bookingHref(locale:Locale,id:string,language?:string){
  if(locale==='fr'&&language&&language!=='fr'&&language!=='ar'&&/^[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8}){0,2}$/.test(language))params.set('lang',language);
  return '/'+locale+'?'+params;
 }
-const safeImage=(image:unknown)=>typeof image==='string'&&(/^\/api\/covers\/[a-f0-9]{32}\.(jpg|png)$/.test(image)||/^\/images\/(music|festival|conference|art|hero)\.jpg$/.test(image))?image:'/images/hero.jpg';
+const safeImage=(image:unknown)=>organizerImage(image)??(typeof image==='string'&&/^\/images\/(music|festival|conference|art|hero)\.jpg$/.test(image)?image:'/images/hero.jpg');
+const shareImage=(image?:string)=>image?.startsWith('/')?image:'/images/hero.jpg';
 const string=(value:unknown)=>typeof value==='string'?value.trim():'';
 const localized=(value:unknown):Localized=>{const v=value as Partial<Localized>|null;return {fr:string(v?.fr)||string(v?.ar),ar:string(v?.ar)||string(v?.fr)};};
 const amount=(v:unknown)=>typeof v==='number'&&Number.isFinite(v)&&v>=0;
@@ -49,7 +50,7 @@ export function publicMetadata(locale:Locale,origin:string|null,event?:SeoEvent)
  const path=event?eventPagePath(locale,event.id):'/'+locale;
  const title=event?event.title[locale]+' | TIXORA':homeCopy[locale].title;
  const description=event?eventDescription(event,locale):homeCopy[locale].description;
- const image=origin?new URL(event?.image||'/images/hero.jpg',origin).href:undefined;
+ const image=origin?new URL(shareImage(event?.image),origin).href:undefined;
  const canonical=origin?origin+path:undefined;
  const languagePath=(lang:Locale)=>origin+(event?eventPagePath(lang,event.id):'/'+lang);
  return {title,description,robots:{index:indexable(origin),follow:indexable(origin)},
@@ -60,7 +61,7 @@ export function publicMetadata(locale:Locale,origin:string|null,event?:SeoEvent)
 export function eventStructuredData(event:SeoEvent,locale:Locale,origin:string){
  const url=origin+eventPagePath(locale,event.id),start=eventStart(event.date,event.time);
  const offers=event.rates.length?event.rates:[{name:{fr:'Billet',ar:'تذكرة'},price:event.price,remaining:event.remaining}];
- return {'@context':'https://schema.org','@type':'Event',name:event.title[locale],description:clean(event.description[locale])||eventDescription(event,locale),startDate:start?.toISOString()||event.date,url,image:[origin+event.image],
+ return {'@context':'https://schema.org','@type':'Event',name:event.title[locale],description:clean(event.description[locale])||eventDescription(event,locale),startDate:start?.toISOString()||event.date,url,image:[origin+shareImage(event.image)],
   location:{'@type':'Place',name:event.venue[locale]||event.city[locale],address:{'@type':'PostalAddress',addressLocality:event.city[locale],...(event.address?{streetAddress:event.address}:{})}},
   offers:offers.map(r=>({'@type':'Offer',name:r.name[locale],url,price:r.price,priceCurrency:'MAD',availability:'https://schema.org/'+(r.remaining>0?'InStock':'SoldOut')}))};
 }

@@ -1,8 +1,8 @@
 // Server-side, vector A4 tickets. Only the event cover is rasterized.
-import {readFileSync} from 'node:fs';
+import {readFileSync,existsSync,statSync} from 'node:fs';
 import {jsPDF} from 'jspdf';
 import QRCode from 'qrcode';
-import sharp from 'sharp';
+// Sharp is optional at runtime on hosts without a supported native binary.
 
 const labels={
  fr:{electronic:'Billet électronique',ticket:'VOTRE BILLET',date:'Date',time:'Heure',venue:'Lieu',customer:'Participant / réservation',category:'Type de billet',price:'Prix / place',order:'Référence de réservation / commande',purchase:'Achat confirmé',ref:'Code unique du billet',important:'Informations importantes',present:'Présentez ce QR code, sur votre téléphone ou imprimé, à l’entrée.',one:'Billet valable pour une admission.',used:'BILLET UTILISÉ — NON VALABLE',inactive:'ÉVÉNEMENT NON DISPONIBLE',demo:'EXEMPLE — NON VALABLE',organizer:'Organisateur',paid:'Paiement confirmé',categories:{music:'Concert',festival:'Festival',business:'Conférence',art:'Arts & culture',sport:'Sport',workshop:'Atelier',exhibition:'Exposition',other:'Événement'}},
@@ -13,7 +13,7 @@ async function render(data){
  if(!Array.isArray(tickets)||tickets.length<1||tickets.length>5||tickets.some(t=>!/^[A-F0-9]{48}$/.test(t.code)))throw Error('Invalid ticket data');
  const pdf=new jsPDF({orientation:'portrait',unit:'mm',format:'a4',compress:true,putOnlyUsedFonts:true});
  for(const [name,style] of [['DejaVuSans.ttf','normal'],['DejaVuSans-Bold.ttf','bold']]){
-  pdf.addFileToVFS(name,readFileSync(new URL('./fonts/'+name,import.meta.url)).toString('base64'));pdf.addFont(name,'Tixora',style);
+  try{pdf.addFileToVFS(name,readFileSync(new URL('./fonts/'+name,import.meta.url)).toString('base64'));pdf.addFont(name,'Tixora',style);}catch{process.stderr.write('PDF_FONT_FAILED\n');throw Error('Font unavailable');}
  }
  pdf.setProperties({title:'TIXORA - '+l.electronic,author:'TIXORA'});
  const ink='#1c1330',purple='#651bc4',muted='#675e78',light='#f5f0fc';
@@ -41,19 +41,25 @@ async function render(data){
  const date=new Intl.DateTimeFormat(locale,{dateStyle:'full',timeZone:'UTC'}).format(new Date(event.date+'T12:00:00Z'));
  const price=new Intl.NumberFormat('fr-MA',{minimumFractionDigits:2,maximumFractionDigits:2}).format(order.unitPrice)+' MAD';
  const purchase=order.paidAt?new Intl.DateTimeFormat(ar?'en-GB':locale,{dateStyle:'medium',timeStyle:'short',timeZone:'Africa/Casablanca',hourCycle:'h23'}).format(new Date(order.paidAt)):'';
+ let sharp;if(process.env.TIXORA_PDF_PURE_JS!=='1')try{sharp=(await import('sharp')).default;}catch{}
  let brand,footerBrand;
  try {
   // The brand kit supplies a dark wordmark for white paper and white for the dark footer.
-  brand=await sharp(readFileSync(new URL('../public/branding/logo-full-light.png',import.meta.url))).resize({width:1200,withoutEnlargement:true}).png().toBuffer();
-  footerBrand=await sharp(readFileSync(new URL('../public/branding/logo-navbar-white.png',import.meta.url))).resize({width:600,withoutEnlargement:true}).png().toBuffer();
- } catch(e){process.stderr.write('Brand fallback: '+e.message+'\n');}
- let cover;
- if(event.coverPath)try{
+  const localBrand=new URL('./branding/',import.meta.url),brandRoot=existsSync(localBrand)?localBrand:new URL('../public/branding/',import.meta.url);
+  brand=readFileSync(new URL('logo-full-light.png',brandRoot));if(sharp)brand=await sharp(brand).resize({width:1200,withoutEnlargement:true}).png().toBuffer();
+  footerBrand=readFileSync(new URL('logo-navbar-white.png',brandRoot));if(sharp)footerBrand=await sharp(footerBrand).resize({width:600,withoutEnlargement:true}).png().toBuffer();
+ } catch{process.stderr.write('PDF_BRAND_FALLBACK\n');}
+ let cover,rawCover;
+ if(event.coverPath||event.coverData)try{
+  if(event.coverPath&&statSync(event.coverPath).size>2*1024*1024)throw Error('Cover too large');
+  rawCover=event.coverPath?readFileSync(event.coverPath):Buffer.from(event.coverData.split(',')[1],'base64');
+  if(rawCover.length>2*1024*1024){rawCover=undefined;throw Error('Cover too large');}
+  if(!sharp)throw Error('Native image processing unavailable');
   const overlay=Buffer.from('<svg width="1600" height="550"><defs><linearGradient id="g" '+(ar?'x1="100%" x2="0%"':'')+'><stop stop-color="#170b32" stop-opacity=".96"/><stop offset="1" stop-color="#170b32" stop-opacity=".12"/></linearGradient></defs><rect width="1600" height="550" fill="url(#g)"/></svg>');
   const mask=Buffer.from('<svg width="1600" height="550"><rect width="1600" height="550" rx="42" fill="white"/></svg>');
-  const base=await sharp(event.coverPath,{limitInputPixels:25000000}).rotate().resize(1600,550,{fit:'cover'}).composite([{input:overlay}]).png().toBuffer();
+  const base=await sharp(rawCover,{limitInputPixels:25000000}).rotate().resize(1600,550,{fit:'cover'}).composite([{input:overlay}]).png().toBuffer();
   cover=await sharp(base).ensureAlpha().composite([{input:mask,blend:'dest-in'}]).png().toBuffer();
- }catch(e){process.stderr.write('Cover fallback: '+e.message+'\n');}
+ }catch{if(!rawCover||sharp)process.stderr.write('PDF_COVER_FALLBACK\n');}
  for(const [i,t] of tickets.entries()){
   if(i)pdf.addPage('a4','portrait');
   box(0,0,210,297,'#ffffff');box(0,0,210,2,purple);
@@ -64,7 +70,26 @@ async function render(data){
   box(138,14,64,11,light,5);txt(l.electronic,170,21.2,{size:11,bold:true,fill:purple,align:'center'});
   box(7,34,196,67,'#21113d',5);
   if(cover)pdf.addImage(cover,'PNG',7,34,196,67,'event-cover');
-  else{circle(179,64,24,'#42246d');circle(187,64,13,'#593198');}
+  else if(rawCover){
+   // Portable PDF-native crop and gradient; no native decoder or image server required.
+   let drawn=false;
+   try{
+    const bytes=new Uint8Array(rawCover),info=pdf.getImageProperties(bytes);
+    if(info.width<1||info.height<1||info.width*info.height>25000000)throw Error('Invalid image dimensions');
+    const scale=Math.max(196/info.width,67/info.height),w=info.width*scale,h=info.height*scale;
+    pdf.saveGraphicsState();
+    try{
+     pdf.roundedRect(7,34,196,67,5,5,null);pdf.clip();pdf.discardPath();
+     pdf.addImage(bytes,info.fileType,7+(196-w)/2,34+(67-h)/2,w,h,'raw-event-cover');
+     for(let j=0;j<32;j++){
+      const opacity=.96-.84*(ar?31-j:j)/31;
+      pdf.setGState(new pdf.GState({opacity}));box(7+j*196/32,34,196/32+.04,67,'#170b32');
+     }
+     drawn=true;
+    }finally{pdf.restoreGraphicsState();}
+   }catch{process.stderr.write('PDF_COVER_FALLBACK\n');}
+   if(!drawn){box(7,34,196,67,'#21113d',5);circle(179,64,24,'#42246d');circle(187,64,13,'#593198');}
+  }else{circle(179,64,24,'#42246d');circle(187,64,13,'#593198');}
   const titleX=ar?194:15;
   fit(event.categoryLabel??l.categories[event.category]??'',titleX,46,116,12,1,'#d9bcff',true);
   box(ar?180:15,51,14,1.2,'#bd87ff',.6);
@@ -107,4 +132,4 @@ async function render(data){
  return Buffer.from(pdf.output('arraybuffer'));
 }
 try{process.stdout.write(await render(JSON.parse(readFileSync(0,'utf8'))));}
-catch(e){process.stderr.write('Ticket rendering failed: '+e.message+'\n');process.exitCode=1;}
+catch{process.stderr.write('PDF_RENDER_FAILED\n');process.exitCode=1;}

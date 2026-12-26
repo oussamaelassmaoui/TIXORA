@@ -1,6 +1,7 @@
 import type { NextConfig } from 'next';
 const config: NextConfig = {
   poweredByHeader: false,
+  ...(process.env.TIXORA_STANDALONE==='1'?{output:'standalone' as const}:{}),
   // Serve already uploaded images directly; avoid a native image optimiser in Workers.
   images: { unoptimized: true },
   async headers() {

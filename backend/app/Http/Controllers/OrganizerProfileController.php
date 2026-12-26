@@ -3,7 +3,7 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
+use App\Services\ImageUploads;
 use Illuminate\Validation\Rule;
 use Illuminate\Database\UniqueConstraintViolationException;
 
@@ -15,14 +15,14 @@ class OrganizerProfileController extends Controller {
  private static function publicFields(object $p):array {
   return ['slug'=>$p->slug,'name'=>$p->name,'description'=>$p->description,'city'=>$p->city,'country'=>$p->country,
    'website'=>$p->website,'instagram'=>$p->instagram,'facebook'=>$p->facebook,'tiktok'=>$p->tiktok,
-   'contactEmail'=>$p->contact_email,'phone'=>$p->phone,'logo'=>$p->logo,'cover'=>$p->cover,'verified'=>(bool)$p->verified];
+   'contactEmail'=>$p->contact_email,'phone'=>$p->phone,'logo'=>ImageUploads::display($p->logo),'cover'=>ImageUploads::display($p->cover),'verified'=>(bool)$p->verified];
  }
  public static function eventProfiles(array $owners){
   return self::publicQuery()->whereIn('p.user_id',array_values(array_unique(array_filter($owners))))
    ->get(['p.user_id','p.slug','p.name','p.logo','p.verified'])->keyBy('user_id');
  }
  public static function eventIdentity(object $p):array{
-  return ['slug'=>$p->slug,'name'=>$p->name,'logo'=>$p->logo,'verified'=>(bool)$p->verified];
+  return ['slug'=>$p->slug,'name'=>$p->name,'logo'=>ImageUploads::display($p->logo),'verified'=>(bool)$p->verified];
  }
  public function index(){
   $today=now('Africa/Casablanca')->toDateString();
@@ -35,7 +35,7 @@ class OrganizerProfileController extends Controller {
   $p=self::publicQuery()->where('p.slug',$slug)->first(['p.*']);abort_unless($p,404);
   $past=DB::table('events')->where('organizer_id',$p->user_id)->where('status','published')->where('date','<',now('Africa/Casablanca')->toDateString())
    ->orderByDesc('date')->orderByDesc('id')->get(['id','title','city','date','image'])->map(fn($e)=>[
-    'id'=>$e->id,'title'=>json_decode($e->title,true),'city'=>json_decode($e->city,true),'date'=>$e->date,'image'=>$e->image
+    'id'=>$e->id,'title'=>json_decode($e->title,true),'city'=>json_decode($e->city,true),'date'=>$e->date,'image'=>ImageUploads::display($e->image)??'/images/eventora-fallback.svg'
    ])->values();
   return response()->json(['profile'=>self::publicFields($p),'past'=>$past],200,['Cache-Control'=>'no-store']);
  }
@@ -55,21 +55,17 @@ class OrganizerProfileController extends Controller {
   $profiles=DB::table('organizer_profiles')->whereIn('user_id',$rows->pluck('id'))->get()->keyBy('user_id');
   return response()->json($rows->map(fn($u)=>$this->adminFields($u,$profiles->get($u->id)))->values(),200,['Cache-Control'=>'private, no-store']);
  }
- private function image(string $encoded,array &$created):string{
-  $raw=base64_decode($encoded,true);$info=$raw===false?false:@getimagesizefromstring($raw);
-  abort_unless($info&&strlen($raw)<=2000000&&$info[0]<=5000&&$info[1]<=5000&&in_array($info['mime'],['image/jpeg','image/png'],true),422,'Image JPG/PNG invalide.');
-  $file=bin2hex(random_bytes(16)).($info['mime']==='image/png'?'.png':'.jpg');
-  Storage::disk('local')->put('event-covers/'.$file,$raw)||abort(500,'Image storage failed.');
-  $created[]='event-covers/'.$file;return '/api/covers/'.$file;
- }
  public function save(Request $r,int $id){
   $u=$this->account($r,$id);
+  ImageUploads::metadata($r,['logoUpload','coverUpload'],$r->isMethod('POST'));
+  $logo=ImageUploads::validated($r,'logoUpload',1024);
+  $cover=ImageUploads::validated($r,'coverUpload');
   $v=$r->validate([
    'name'=>'required|string|max:100','slug'=>['required','string','max:64','regex:/^[a-z0-9]+(?:-[a-z0-9]+)*$/D',Rule::unique('organizer_profiles','slug')->ignore($id,'user_id')],
    'description'=>'nullable|string|max:3000','city'=>'nullable|string|max:100','country'=>'nullable|string|max:100',
    'website'=>'nullable|url:https|max:255','instagram'=>'nullable|url:https|max:255','facebook'=>'nullable|url:https|max:255','tiktok'=>'nullable|url:https|max:255',
    'contactEmail'=>'nullable|email|max:255','phone'=>'nullable|string|max:40','published'=>'required|boolean',
-   'verified'=>'sometimes|boolean','adminHidden'=>'sometimes|boolean','logoUpload'=>'nullable|string|max:2666668','coverUpload'=>'nullable|string|max:2666668',
+   'verified'=>'sometimes|boolean','adminHidden'=>'sometimes|boolean',
    'removeLogo'=>'sometimes|boolean','removeCover'=>'sometimes|boolean'
   ]);
   if($r->user()->role!=='admin')abort_if(array_key_exists('verified',$v)||array_key_exists('adminHidden',$v),403);
@@ -80,7 +76,10 @@ class OrganizerProfileController extends Controller {
   }
   $created=[];
   try{
-   $p=DB::transaction(function()use($u,$id,$v,$r,&$created){
+   $files=[];
+   if($logo)$files['logo']=ImageUploads::store($logo,$created);
+   if($cover)$files['cover']=ImageUploads::store($cover,$created);
+   $p=DB::transaction(function()use($u,$id,$v,$r,$files){
     $locked=DB::table('users')->where('id',$id)->where('role','organizer')->lockForUpdate()->first();abort_unless($locked,404);
     if($r->user()->role!=='admin')abort_unless($locked->active,403);
     $old=DB::table('organizer_profiles')->where('user_id',$id)->first();
@@ -89,7 +88,7 @@ class OrganizerProfileController extends Controller {
     foreach(['description','city','country','website','instagram','facebook','tiktok','phone'] as $key)$values[$key]=$v[$key]??null;
     $values['contact_email']=$v['contactEmail']??null;
     foreach(['logo'=>'Logo','cover'=>'Cover'] as $key=>$suffix){
-     if(!empty($v[$key.'Upload']))$values[$key]=$this->image($v[$key.'Upload'],$created);
+     if(isset($files[$key]))$values[$key]=$files[$key];
      elseif(!empty($v['remove'.$suffix]))$values[$key]=null;
     }
     if($r->user()->role!=='admin'&&$old&&$old->name!==$values['name'])$values['verified']=false;
@@ -102,7 +101,7 @@ class OrganizerProfileController extends Controller {
     return DB::table('organizer_profiles')->where('user_id',$id)->first();
    });
   }catch(\Throwable $e){
-   foreach($created as $path)Storage::disk('local')->delete($path);
+   ImageUploads::cleanupFailed($created);
    if($e instanceof UniqueConstraintViolationException)abort(422,'Ce lien est déjà utilisé.');
    throw $e;
   }

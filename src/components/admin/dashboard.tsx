@@ -17,7 +17,8 @@ import FinancePanel from './finance-panel';
 import OrganizerProfileManager from './organizer-profile-manager';
 import SeatingPanel from './seating-panel';
 import {financeAccess} from '@/lib/finance';
-import {prepareCover} from '@/lib/prepare-cover';
+import {prepareCover,imageForm} from '@/lib/prepare-cover';
+import ImageUploadField,{UploadProgress} from './image-upload-field';
 import EventCategoryManager from './event-category-manager';
 import QrCamera from './qr-camera';
 import TicketDocument, {type TicketDocumentData} from './ticket-document';
@@ -56,6 +57,8 @@ export default function AdminDashboard({user,locale,data,mutate,logout,refresh,b
  const [staffRole,setStaffRole]=useState<Staff['role']>('scanner');
  const [staffEdit,setStaffEdit]=useState<Staff|null>(null);
  const [formError,setFormError]=useState('');
+ const [imageProgress,setImageProgress]=useState<number|null>(null);
+ const eventSaveLock=useRef(false);
  const [scanCode,setScanCode]=useState('');
  const [scanResult,setScanResult]=useState<'valid'|'used'|'invalid'|null>(null);
  const [camera,setCamera]=useState(false);
@@ -85,7 +88,7 @@ export default function AdminDashboard({user,locale,data,mutate,logout,refresh,b
  const closeModal=()=>{dialog.current?.close();setModal(null);};
  const openRefund=(orderId:string,code?:string)=>{if(!canManageExtras)return;const eligible=refundableTickets(data,orderId);if(!eligible.length||(code!==undefined&&!eligible.some(t=>t.code===code)))return;closeModal();go('refunds');setRefundTarget({orderId,code});};
  async function saveEvent(e:FormEvent<HTMLFormElement>){
-  e.preventDefault();
+  e.preventDefault();if(eventSaveLock.current||busy)return;
   const form=new FormData(e.currentTarget); const val=(key:string)=>String(form.get(key)??'').trim();
   const category=val('category') as Category; const cap=Number(val('capacity'));const price=Number(val('price'));
   if(eventEdit&&cap<data.orders.filter(o=>o.eventId===eventEdit.id&&o.status!=='cancelled').reduce((n,o)=>n+activeQuantity(o),0)){setFormError(t.invalidCapacity);return;}
@@ -93,6 +96,7 @@ export default function AdminDashboard({user,locale,data,mutate,logout,refresh,b
   if(!val('title'+source)||!val('city'+source)||!val('venue'+source)){setFormError(ar?'أدخل الاسم والمدينة والمكان باللغة الأصلية.':'Renseignez le titre, la ville et le lieu dans la langue source.');return;}
   if(!val('date')||!Number.isFinite(cap)||cap<1||!Number.isFinite(price)||price<0)return;
   const record:AdminEvent={id:eventEdit?.id??'new',title:{fr:val('titleFr'),ar:val('titleAr')},description:{fr:val('descFr'),ar:val('descAr')},city:{fr:val('cityFr'),ar:val('cityAr')},venue:{fr:val('venueFr'),ar:val('venueAr')},category,date:val('date'),price,capacity:cap,status:val('status') as EventStatus,image:categoriesImages[category]??"/images/eventora-fallback.svg"};
+  eventSaveLock.current=true;setImageProgress(-1);setFormError('');
   try{
    record.ticket_details={time:val('time')||undefined,address:val('address'),organizer:val('organizer'),instructions:{fr:val('rulesFr'),ar:val('rulesAr')}};
    record.ticket_categories=categoryRows.map(c=>{
@@ -104,9 +108,17 @@ export default function AdminDashboard({user,locale,data,mutate,logout,refresh,b
    if(independent&&record.ticket_categories.length&&record.ticket_categories.reduce((n,c)=>n+(c.capacity??0),0)!==cap)throw Error(ar?'مجموع سعات الأنواع يجب أن يساوي سعة الفعالية.':'La somme des capacités des tarifs doit être égale à la capacité totale.');
 
    const file=form.get('cover');
-   let cover:string|undefined;
-   if(file instanceof File&&file.size)cover=await prepareCover(file);
-   await mutate(eventEdit?'admin/events/'+eventEdit.id:'admin/events',eventEdit?'PUT':'POST',{...record,source_locale:val('sourceLocale'),cover,...(organizer?{}:{is_featured:form.get('featured')==='on'}),cancel_hours:Number(val('cancelHours')),allow_partial_refunds:form.get('allowPartial')==='on'});closeModal();go('events');setNotice(t.saved);}catch(err){setFormError((err as Error).message);}
+   const cover=file instanceof File&&file.size?await prepareCover(file):undefined;
+   const metadata={...record,source_locale:val('sourceLocale'),...(organizer?{}:{is_featured:form.get('featured')==='on'}),cancel_hours:Number(val('cancelHours')),allow_partial_refunds:form.get('allowPartial')==='on'};
+   if(cover){
+    setImageProgress(0);
+    await mutate(eventEdit?'admin/events/'+eventEdit.id+'/multipart':'admin/events','POST',imageForm(metadata,{cover}),setImageProgress);
+   }else{
+    setImageProgress(null);
+    await mutate(eventEdit?'admin/events/'+eventEdit.id:'admin/events',eventEdit?'PUT':'POST',metadata);
+   }
+   closeModal();go('events');setNotice(t.saved);
+  }catch(err){setFormError((err as Error).message);}finally{eventSaveLock.current=false;setImageProgress(null);}
  }
  async function saveStaff(e:FormEvent<HTMLFormElement>){
   e.preventDefault();const f=new FormData(e.currentTarget);const staff={name:String(f.get('name')).trim(),email:String(f.get('email')).trim(),role:staffRole,eventId:staffRole==='scanner'?String(f.get('eventId')??'')||null:null,password:String(f.get('password'))};
@@ -207,15 +219,15 @@ export default function AdminDashboard({user,locale,data,mutate,logout,refresh,b
    </main>
    <footer className="a-footer">TIXORA · {t.demo}</footer>
   </div>
-  <dialog ref={dialog} className="a-dialog" onClose={()=>setModal(null)} onClick={e=>{if(e.target===dialog.current)closeModal();}}>
-   {modal==='event'&&<form key={eventEdit?.id??'new'} onSubmit={saveEvent} className="a-dialog-body"><div className="a-dialog-head"><h2>{eventEdit?t.editEvent:t.newEvent}</h2><button type="button" className="a-icon-button" aria-label={t.close} onClick={closeModal}><X size={21}/></button></div><div className="a-form-grid">
+  <dialog ref={dialog} className="a-dialog" onClose={()=>setModal(null)} onCancel={e=>{if(eventSaveLock.current)e.preventDefault();}} onClick={e=>{if(e.target===dialog.current&&!eventSaveLock.current)closeModal();}}>
+   {modal==='event'&&<form key={eventEdit?.id??'new'} onSubmit={saveEvent} className="a-dialog-body"><div className="a-dialog-head"><h2>{eventEdit?t.editEvent:t.newEvent}</h2><button type="button" className="a-icon-button" aria-label={t.close} disabled={imageProgress!==null||busy} onClick={closeModal}><X size={21}/></button></div><div className="a-form-grid">
     <label>{ar?"اللغة الأصلية":"Langue source"}<select name="sourceLocale" defaultValue={locale}><option value="fr">Français</option><option value="ar">العربية</option></select><small>{ar?"يمكن ترك ترجمة الاسم والوصف فارغة.":"Laissez la traduction vide pour la générer automatiquement."}</small></label><label>{t.titleFr}<input name="titleFr" maxLength={100} defaultValue={eventEdit?.title.fr}/></label><label>{t.titleAr}<input name="titleAr" dir="rtl" maxLength={100} defaultValue={eventEdit?.title.ar}/></label>
     <label>{t.cityFr}<input name="cityFr" defaultValue={eventEdit?.city.fr}/></label><label>{t.cityAr}<input name="cityAr" dir="rtl" defaultValue={eventEdit?.city.ar}/></label>
     <label>{t.venueFr}<input name="venueFr" defaultValue={eventEdit?.venue.fr}/></label><label>{t.venueAr}<input name="venueAr" dir="rtl" defaultValue={eventEdit?.venue.ar}/></label>
     <label>{t.date}<input name="date" required type="date" defaultValue={eventEdit?.date}/></label><label>{t.category}<select name="category" required defaultValue={eventEdit?.category??''}><option value="" disabled>{ar?'اختر تصنيفاً':'Choisir une catégorie'}</option>{editableCategories(data.eventCategories??[],eventEdit?.category).map(c=><option key={c.id} value={c.id}>{c[locale]}{!c.active?(ar?' (مؤرشف)':' (archivée)'):''}</option>)}</select></label>
     <label>{t.price} (MAD)<input name="price" type="number" min="0" max="1000000" step=".01" required defaultValue={eventEdit?.price??0}/></label><label>{t.capacity}<input name="capacity" type="number" min={eventEdit?Math.max(1,data.orders.filter(o=>o.eventId===eventEdit.id&&o.status!=='cancelled').reduce((n,o)=>n+activeQuantity(o),0)):1} max="1000000" required value={eventCapacity} onChange={e=>setEventCapacity(e.target.value)}/></label>
     <label>{t.descFr}<textarea name="descFr" defaultValue={eventEdit?.description.fr}/></label><label>{t.descAr}<textarea name="descAr" dir="rtl" defaultValue={eventEdit?.description.ar}/></label>
-    <label>{ar?'صورة الغلاف':'Couverture JPG / PNG (2 Mo)'}<input name="cover" type="file" accept="image/jpeg,image/png"/></label>
+    <ImageUploadField name="cover" label={ar?'صورة الغلاف (JPG / PNG / WebP)':'Couverture JPG / PNG / WebP (8 Mio avant compression)'} current={eventEdit?.image} disabled={busy||imageProgress!==null} locale={locale}/>
     <label>{ar?'الوقت':'Heure de début'}<input name="time" type="time" defaultValue={eventEdit?.ticket_details?.time}/></label>
     <label>{ar?'العنوان':'Adresse'}<input name="address" maxLength={180} defaultValue={eventEdit?.ticket_details?.address}/></label>
     <label>{ar?'المنظم':'Organisateur'}<input name="organizer" maxLength={100} defaultValue={eventEdit?.ticket_details?.organizer}/></label>
@@ -239,7 +251,7 @@ export default function AdminDashboard({user,locale,data,mutate,logout,refresh,b
    {!organizer&&<label className="a-category-mode"><input type="checkbox" name="featured" defaultChecked={eventEdit?.is_featured??false}/>{ar?'إبراز الفعالية في الصفحة الرئيسية':'Mettre à la une sur la page d’accueil'}</label>}
    <p className="a-muted">{ar?'تظهر أول 6 فعاليات مختارة ومنشورة حسب التاريخ.':'Les 6 premiers événements sélectionnés, publiés et à venir apparaissent dans le carousel (par date).'}</p>
    <label>{t.status}<select name="status" defaultValue={eventEdit?.status??'draft'}>{statusChoices.map(x=><option key={x} value={x}>{t[x]}</option>)}</select></label>
-   </div>{formError&&<p role="alert" className="a-form-error">{formError}</p>}<div className="a-dialog-actions"><button type="button" className="a-secondary" onClick={closeModal}>{t.cancel}</button><button className="a-primary" type="submit" disabled={busy}><Check size={17}/>{t.save}</button></div></form>}
+   </div><UploadProgress value={imageProgress} locale={locale}/>{formError&&<p role="alert" className="a-form-error">{formError}</p>}<div className="a-dialog-actions"><button type="button" className="a-secondary" disabled={imageProgress!==null||busy} onClick={closeModal}>{t.cancel}</button><button className="a-primary" type="submit" disabled={busy||imageProgress!==null}><Check size={17}/>{t.save}</button></div></form>}
    {modal==='ticket'&&ticketDoc&&<div className="a-dialog-body"><div className="a-dialog-head"><h2>{ar?'التذكرة':'Votre billet'}</h2><button type="button" className="a-icon-button" aria-label={t.close} onClick={closeModal}><X size={21}/></button></div>{data.events.find(e=>e.id===ticketDoc.order.eventId)&&<TicketDocument key={ticketDoc.code} ticket={ticketDoc} event={data.events.find(e=>e.id===ticketDoc.order.eventId)!} locale={locale}/>}{canManageExtras&&refundableTickets(data,ticketDoc.order.id).some(t=>t.code===ticketDoc.code)&&<button type="button" className="a-secondary" disabled={busy} onClick={()=>openRefund(ticketDoc.order.id,ticketDoc.code)}><Undo2 size={18}/>{t.refunds}</button>}</div>}
    {modal==='staff'&&<form onSubmit={saveStaff} className="a-dialog-body"><div className="a-dialog-head"><h2>{t.addStaff}</h2><button className="a-icon-button" type="button" onClick={closeModal} aria-label={t.close}><X size={21}/></button></div><div className="a-form-grid"><label>{t.name}<input name="name" required/></label><label>{t.email}<input name="email" type="email" required/></label><label>{t.role}<select name="role" value={staffRole} onChange={e=>setStaffRole(e.target.value as Staff['role'])}><option value="scanner">{t.scannerRole}</option>{!organizer&&<><option value="manager">{t.manager}</option><option value="organizer">{roleLabel('organizer')}</option></>}</select></label>{staffRole==='scanner'&&<label>{ar?'الفعالية المخصصة':'Événement autorisé'}<select name="eventId" required={organizer} defaultValue=""><option value="">{organizer?(ar?'اختر فعالية':'Sélectionner un événement'):(ar?'جميع الفعاليات':'Tous les événements')}</option>{data.events.map(e=><option key={e.id} value={e.id}>{e.title[locale]}</option>)}</select></label>}<label>{ar?'كلمة المرور (12 حرفاً على الأقل)':'Mot de passe (12 caractères minimum)'}<input name="password" type="password" minLength={12} maxLength={72} autoComplete="new-password" required/></label></div>{formError&&<p role="alert" className="a-form-error">{formError}</p>}<div className="a-dialog-actions"><button className="a-secondary" type="button" onClick={closeModal}>{t.cancel}</button><button className="a-primary" type="submit" disabled={busy}>{t.save}</button></div></form>}
    {modal==='password'&&staffEdit&&<form onSubmit={savePassword} className="a-dialog-body"><div className="a-dialog-head"><h2>{staffEdit.accountReady?(ar?'كلمة مرور جديدة':'Nouveau mot de passe'):(ar?'إنشاء حساب':'Créer le compte')}</h2><button type="button" className="a-icon-button" onClick={closeModal} aria-label={t.close}><X size={21}/></button></div><p>{staffEdit.name} · {staffEdit.email}</p><div className="a-form-grid"><label>{ar?'كلمة المرور (12 حرفاً على الأقل)':'Mot de passe (12 caractères minimum)'}<input type="password" name="password" required minLength={12} maxLength={72} autoComplete="new-password"/></label></div>{formError&&<p role="alert" className="a-form-error">{formError}</p>}<div className="a-dialog-actions"><button type="button" className="a-secondary" onClick={closeModal}>{t.cancel}</button><button className="a-primary" disabled={busy}>{t.save}</button></div></form>}

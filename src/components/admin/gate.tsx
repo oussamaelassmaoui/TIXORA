@@ -9,7 +9,7 @@ import type {Locale} from '@/lib/events';
 import AdminDashboard from './dashboard';
 import ScannerWorkspace from './scanner-workspace';
 
-export type Mutate=(path:string,method:string,body?:unknown)=>Promise<unknown>;
+export type Mutate=(path:string,method:string,body?:unknown,onProgress?:(percent:number)=>void)=>Promise<unknown>;
 export default function AdminGate({locale,pro=false}:{locale:Locale;pro?:boolean}){
  const ar=locale==='ar';
  const [data,setData]=useState<AdminData|null>(null);
@@ -37,10 +37,10 @@ export default function AdminGate({locale,pro=false}:{locale:Locale;pro?:boolean
   try{await api('login','POST',{email:f.get('email'),password:f.get('password')});await load();}
   catch(e){setError((e as Error).message);}finally{setBusy(false);}
  }
- async function mutate(path:string,method:string,body?:unknown){
+ async function mutate(path:string,method:string,body?:unknown,onProgress?:(percent:number)=>void){
   if(busy)throw new Error(ar?'انتظر انتهاء العملية':'Une opération est déjà en cours.');
   setBusy(true);
-  try{const result=await api(path,method,body);await load();return result;}
+  try{const result=await api(path,method,body,onProgress);await load();return result;}
   catch(e){if(e instanceof ApiError&&[401,403].includes(e.status)){setUser(null);setData(null);setState('login');}throw e;}
   finally{setBusy(false);}
  }

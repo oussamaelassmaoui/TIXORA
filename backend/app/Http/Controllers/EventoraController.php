@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\User;
 use App\Jobs\SendTicketEmail;
 use App\Services\TicketPdf;
+use App\Services\ImageUploads;
 use App\Services\PromoPricing;
 use App\Services\RefundPolicy;
 use App\Services\SecurityAudit;
@@ -24,6 +25,7 @@ class EventoraController extends Controller
     private function today(): string { return now('Africa/Casablanca')->toDateString(); }
     private function event($row): array {
         $e = (array)$row;
+        $e['image']=ImageUploads::display($e['image']??null)??'/images/eventora-fallback.svg';
         foreach (['title','description','city','venue'] as $key) $e[$key] = json_decode($e[$key], true);
         $e['ticket_details'] = json_decode($e['ticket_details'] ?? '{}',true);
         $e['ticket_categories'] = json_decode($e['ticket_categories'] ?? '[]',true);
@@ -212,7 +214,6 @@ class EventoraController extends Controller
             'ticket_categories.*.fr'=>'required|string|max:40',
             'ticket_categories.*.ar'=>'required|string|max:40',
             'ticket_categories.*.price'=>'required|numeric|min:0|max:1000000|decimal:0,2',
-            'cover'=>'nullable|string|max:2800000',
         ]);
         foreach (['title','description','city','venue'] as $k) {
             $v[$k]=json_encode(['fr'=>$v[$k]['fr']??'','ar'=>$v[$k]['ar']??''],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
@@ -231,15 +232,6 @@ class EventoraController extends Controller
         unset($category);
         $v['ticket_categories']=json_encode($categories,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
         $v['image']=self::IMAGES[$v['category']]??'/images/eventora-fallback.svg';
-        if(!empty($v['cover'])) {
-            $raw=base64_decode($v['cover'],true);
-            $info=$raw===false?false:@getimagesizefromstring($raw);
-            abort_unless($info && strlen($raw)<=2000000 && $info[0]<=5000 && $info[1]<=5000 && in_array($info['mime'],['image/jpeg','image/png'],true),422,'Invalid cover image.');
-            $name=bin2hex(random_bytes(16)).($info['mime']==='image/png'?'.png':'.jpg');
-            \Illuminate\Support\Facades\Storage::disk('local')->put('event-covers/'.$name,$raw) || abort(500,'Cover storage failed.');
-            $v['image']='/api/covers/'.$name;
-        }
-        unset($v['cover']);
         $v['updated_at']=now(); return $v;
     }
     private function finalizeCategories(array $v, ?object $old=null): array {
@@ -263,27 +255,42 @@ class EventoraController extends Controller
         abort_unless($category&&(bool)$category->active,422,'Event category is archived or unavailable.');
     }
     public function createEvent(Request $r) {
+        ImageUploads::metadata($r,['cover']);
+        $file=ImageUploads::validated($r,'cover');
         $v=$this->finalizeCategories($this->validateEvent($r));
         if($r->user()->role==='organizer'){
             $v['organizer_id']=$r->user()->id; $v['is_featured']=false;
         }
-        return DB::transaction(function() use($v) {
-            $this->requireActiveCategory($v['category']);
-            $id=(string)Str::uuid(); DB::table('events')->insert($v+['id'=>$id,'created_at'=>now()]);
-            return response()->json(['id'=>$id],201);
-        },3);
+        $created=[];
+        try {
+            if($file)$v['image']=ImageUploads::store($file,$created);
+            return DB::transaction(function() use($v) {
+                $this->requireActiveCategory($v['category']);
+                $id=(string)Str::uuid(); DB::table('events')->insert($v+['id'=>$id,'created_at'=>now()]);
+                return response()->json(['id'=>$id],201);
+            },3);
+        } catch(\Throwable $e){ImageUploads::cleanupFailed($created);throw $e;}
     }
     public function editEvent(Request $r,string $id) {
         abort_unless(EventAccess::events($r->user())->where('id',$id)->exists(),404);
+        ImageUploads::metadata($r,['cover'],$r->isMethod('POST'));
+        $file=ImageUploads::validated($r,'cover');
         $v=$this->validateEvent($r);
-        return DB::transaction(function () use($id,$v,$r) {
-            $old=$this->eventRow($id,$r->user());
-            $this->publication($r->user(),$old,$v['status']);
-            if($r->user()->role==='organizer')unset($v['is_featured']); if($old->category!==$v['category'])$this->requireActiveCategory($v['category']); if(str_starts_with($old->image,'/api/covers/')&&!str_starts_with($v['image'],'/api/covers/')) $v['image']=$old->image; abort_if($v['capacity']<$this->allocated($id),409,'Capacity below existing reservations.');
-            $v=$this->finalizeCategories($v,$old);
-            SeatInventory::assertCompatible($old,$v);
-            DB::table('events')->where('id',$id)->update($v); return ['ok'=>true];
-        },3);
+        $created=[];
+        try {
+            if($file)$v['image']=ImageUploads::store($file,$created);
+            return DB::transaction(function () use($id,$v,$r,$file) {
+                $old=$this->eventRow($id,$r->user());
+                $this->publication($r->user(),$old,$v['status']);
+                if($r->user()->role==='organizer')unset($v['is_featured']);
+                if($old->category!==$v['category'])$this->requireActiveCategory($v['category']);
+                if(!$file)$v['image']=$old->image;
+                abort_if($v['capacity']<$this->allocated($id),409,'Capacity below existing reservations.');
+                $v=$this->finalizeCategories($v,$old);
+                SeatInventory::assertCompatible($old,$v);
+                DB::table('events')->where('id',$id)->update($v); return ['ok'=>true];
+            },3);
+        } catch(\Throwable $e){ImageUploads::cleanupFailed($created);throw $e;}
     }
     private function publication(User $actor,object $event,string $status): void {
         if($event->organizer_id!==null&&$actor->role==='manager'&&$status==='published'&&$event->status!=='published')
@@ -386,14 +393,14 @@ class EventoraController extends Controller
         $ticket=EventAccess::tickets($r->user())->where('code',$code)->whereNull('refund_id')->first();abort_unless($ticket,404);
         abort_unless(DB::table('orders')->where('id',$ticket->order_id)->where('status','paid')->exists(),404);
         return response($renderer->render($ticket->order_id,$code),200,[
-            'Content-Type'=>'application/pdf','Content-Disposition'=>'inline; filename="TIXORA-billet-'.substr($code,0,12).'.pdf"','Cache-Control'=>'private, no-store'
+            'Content-Type'=>'application/pdf','Content-Disposition'=>'inline; filename="TIXORA-billet-'.substr($code,0,12).'.pdf"','Cache-Control'=>'private, no-store','X-Content-Type-Options'=>'nosniff'
         ]);
     }
     public function cover(string $name) {
-        abort_unless(preg_match('/^[a-f0-9]{32}\.(jpg|png)$/D',$name),404);
-        $disk=\Illuminate\Support\Facades\Storage::disk('local');
-        abort_unless($disk->exists('event-covers/'.$name),404);
-        return response($disk->get('event-covers/'.$name),200,['Content-Type'=>str_ends_with($name,'.png')?'image/png':'image/jpeg','Cache-Control'=>'public, max-age=86400','X-Content-Type-Options'=>'nosniff']);
+        $location=ImageUploads::location($name);abort_unless($location,404);
+        [$disk,$path]=$location;
+        $mime=match(pathinfo($name,PATHINFO_EXTENSION)){'png'=>'image/png','webp'=>'image/webp',default=>'image/jpeg'};
+        return response(\Illuminate\Support\Facades\Storage::disk($disk)->get($path),200,['Content-Type'=>$mime,'Cache-Control'=>'public, max-age=86400','X-Content-Type-Options'=>'nosniff']);
     }
     public function orderPdf(Request $r,string $id,TicketPdf $renderer) {
         abort_unless(EventAccess::orders($r->user())->where('id',$id)->exists(),404);
@@ -401,7 +408,7 @@ class EventoraController extends Controller
     }
     private function renderOrderPdf(string $id,TicketPdf $renderer) {
         abort_unless(Str::isUuid($id)&&DB::table('orders')->where('id',$id)->where('status','paid')->whereColumn('cancelled_quantity','<','quantity')->exists(),404);
-        return response($renderer->render($id),200,['Content-Type'=>'application/pdf','Content-Disposition'=>'attachment; filename="TIXORA-billets.pdf"','Cache-Control'=>'private, no-store']);
+        return response($renderer->render($id),200,['Content-Type'=>'application/pdf','Content-Disposition'=>'attachment; filename="TIXORA-billets.pdf"','Cache-Control'=>'private, no-store','X-Content-Type-Options'=>'nosniff']);
     }
     public function guestPdf(Request $r,string $id,TicketPdf $renderer) {
         $v=$r->validate(['token'=>'required|string|size:64']);

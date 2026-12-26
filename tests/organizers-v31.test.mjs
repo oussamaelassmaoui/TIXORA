@@ -12,7 +12,7 @@ assert.equal(p.logo,null);assert.equal(p.website,'');assert.equal(p.instagram,''
 assert.equal(org.parseProfile({slug:'../admin',name:'bad'}),null);
 assert.equal(org.parseDirectory([{slug:'studio-test',name:'Studio',total:3,upcoming:2}])[0].upcoming,2);
 assert.equal(org.parsePast([{id:'a',title:{fr:'Test'},city:{},date:'2026-12-24',image:'https://evil.test/a'}])[0].image,'/images/eventora-fallback.svg');
-const route=load('../src/app/api/[...path]/route.ts'),{NextRequest}=require('next/server');
+const route=load('../src/app/api/[...path]/route.ts',{'@/lib/ticket-pdf':load('../src/lib/ticket-pdf.ts')}),{NextRequest}=require('next/server');
 const oldFetch=globalThis.fetch,oldOrigin=process.env.EVENTORA_PUBLIC_ORIGIN;
 try{
  process.env.EVENTORA_PUBLIC_ORIGIN='https://tixora.test';

@@ -1,0 +1,12 @@
+INSTALLATION-V36.md
+src/app/globals.css
+src/app/pwa.css
+src/app/[locale]/admin/admin.css
+src/app/[locale]/account/account.css
+src/app/[locale]/organisateurs/organizers.css
+src/app/[locale]/events/[id]/event.css
+src/components/admin/private-business.tsx
+src/components/admin/private-layout-editor.tsx
+src/components/private-rsvp.tsx
+tests/responsive-browser.py
+FICHIERS-V36.txt

@@ -1,12 +1,13 @@
+import {retryAfterSeconds} from './private-zip-retry';
 export class ApiError extends Error {
- constructor(message:string,public status:number){super(message);this.name='ApiError';}
+ constructor(message:string,public status:number,public retryAfter?:number){super(message);this.name='ApiError';}
 }
-function apiFailure(data:unknown,status:number):ApiError{
+function apiFailure(data:unknown,status:number,retryAfter?:number):ApiError{
  const value=data&&typeof data==='object'?data as Record<string,unknown>:{};
  const errors=value.errors&&typeof value.errors==='object'?Object.values(value.errors).flat():[];
  const detail=errors.find((e):e is string=>typeof e==='string');
  const fallback=status===413?'Fichier ou requête trop volumineux.':status===400?'Requête refusée par le serveur (HTTP 400). Vérifiez le format et la taille.':'API error (HTTP '+status+')';
- return new ApiError(detail??(typeof value.message==='string'?value.message:fallback),status);
+ return new ApiError(detail??(typeof value.message==='string'?value.message:fallback),status,retryAfter);
 }
 export async function api<T>(path:string,method='GET',body?:unknown,onProgress?:(percent:number)=>void):Promise<T>{
  if(body instanceof FormData&&onProgress){
@@ -29,6 +30,6 @@ export async function api<T>(path:string,method='GET',body?:unknown,onProgress?:
  const multipart=body instanceof FormData;
  const res=await fetch('/api/'+path,{method,credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json',...(body!==undefined&&!multipart?{'Content-Type':'application/json'}:{})},...(body!==undefined?{body:multipart?body:JSON.stringify(body)}:{})});
  let data:unknown;try{data=await res.json();}catch{if(res.ok)throw new ApiError('Réponse serveur invalide.',502);}
- if(!res.ok)throw apiFailure(data,res.status);
+ if(!res.ok)throw apiFailure(data,res.status,retryAfterSeconds(res.headers.get('retry-after')));
  return data as T;
 }

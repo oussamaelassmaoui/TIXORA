@@ -1,3 +1,4 @@
+import {retryAfterSeconds} from './private-zip-retry';
 // Shared PDF validation for proxy and client. No ticket data is logged.
 export const MAX_TICKET_PDF_BYTES=8*1024*1024;
 export function validTicketPdf(bytes:ArrayBuffer):boolean{
@@ -6,7 +7,7 @@ export function validTicketPdf(bytes:ArrayBuffer):boolean{
  return decoder.decode(b.subarray(0,5))==='%PDF-'&&decoder.decode(b.subarray(Math.max(0,b.length-64))).trimEnd().endsWith('%%EOF');
 }
 export class TicketPdfError extends Error{
- constructor(public status:number,public reference?:string){super('Ticket PDF unavailable');this.name='TicketPdfError';}
+ constructor(public status:number,public reference?:string,public retryAfter?:number){super('Ticket PDF unavailable');this.name='TicketPdfError';}
 }
 export function pdfErrorText(error:unknown,locale:'fr'|'ar'):string{
  const ar=locale==='ar',status=error instanceof TicketPdfError?error.status:0;
@@ -17,7 +18,7 @@ export async function fetchTicketPdf(path:string,options:RequestInit={}):Promise
  const response=await fetch(path,{...options,credentials:'same-origin',cache:'no-store'});
  const ref=response.headers.get('x-tixora-pdf-ref');
  const reference=ref&&/^[a-f0-9]{32}$/.test(ref)?ref:undefined;
- if(!response.ok)throw new TicketPdfError(response.status,reference);
+ if(!response.ok)throw new TicketPdfError(response.status,reference,retryAfterSeconds(response.headers.get('retry-after')));
  if(!/^application\/pdf(?:;|$)/i.test(response.headers.get('content-type')??''))throw new TicketPdfError(502,reference);
  const bytes=await response.arrayBuffer();if(!validTicketPdf(bytes))throw new TicketPdfError(502,reference);
  return new Blob([bytes],{type:'application/pdf'});

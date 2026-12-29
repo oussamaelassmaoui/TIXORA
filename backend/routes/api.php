@@ -81,3 +81,40 @@ Route::middleware(['auth:sanctum','throttle:120,1',\App\Http\Middleware\AuditSta
     Route::get('/admin/tickets/{code}/pdf', [C::class,'ticketPdf']);
     });
 });
+
+// Private events are never included in public event routes.
+Route::middleware(['auth:sanctum','throttle:120,1',\App\Http\Middleware\AuditStaffMutation::class,'can:eventora-private-manage'])->prefix('admin/private-events')->controller(\App\Http\Controllers\PrivateEventController::class)->group(function(){
+ Route::get('/','index');Route::post('/','create');
+ Route::get('/{id}','show')->whereUuid('id');Route::put('/{id}','edit')->whereUuid('id');
+ Route::post('/{id}/sheet','sheet')->whereUuid('id')->middleware('throttle:10,1');
+ Route::post('/{id}/guests','import')->whereUuid('id');
+ Route::put('/{id}/guests/{guest}','guest')->whereUuid(['id','guest']);
+ Route::post('/{id}/guests/{guest}/revoke','revoke')->whereUuid(['id','guest']);
+ Route::post('/{id}/payment','payment')->whereUuid('id');Route::post('/{id}/issue','issue')->whereUuid('id');
+ Route::post('/{id}/design','design')->whereUuid('id');
+ Route::post('/{id}/assign','assign')->whereUuid('id');Route::post('/{id}/status','status')->whereUuid('id');Route::post('/{id}/reopen','reopen')->whereUuid('id');
+ Route::get('/{id}/preview/pdf','preview')->whereUuid('id')->middleware('throttle:20,1');
+ Route::get('/{id}/guests/{guest}/pdf','pdf')->whereUuid(['id','guest'])->middleware('throttle:30,1');
+ Route::get('/{id}/batch/{page}/pdf','batch')->whereUuid('id')->whereNumber('page')->middleware('throttle:10,1');
+ Route::post('/{id}/guests/{guest}/email','email')->whereUuid(['id','guest'])->middleware('throttle:20,1');
+});
+Route::middleware(['auth:sanctum','throttle:120,1',\App\Http\Middleware\AuditStaffMutation::class,'can:eventora-operate'])->prefix('admin/private-scan')->controller(\App\Http\Controllers\PrivateEventController::class)->group(function(){
+ Route::get('/','scanEvents');Route::post('/{id}','scan')->whereUuid('id');
+});
+
+
+// Private business module and capability-token RSVP, not part of public catalogue.
+Route::post('/private-rsvp',[\App\Http\Controllers\PrivateBusinessController::class,'rsvp'])->middleware('throttle:12,1');
+Route::middleware(['auth:sanctum','throttle:120,1',\App\Http\Middleware\AuditStaffMutation::class,'can:eventora-private-manage'])->prefix('admin/private-business/{id}')->controller(\App\Http\Controllers\PrivateBusinessController::class)->where(['id'=>'[0-9a-fA-F-]{36}'])->group(function(){
+ Route::get('/','show');
+ Route::post('/settings','settings');
+ Route::post('/payments/{item}/void','voidPayment')->whereUuid('item');
+ Route::post('/expenses','expense');Route::post('/expenses/{item}','expenseStatus')->whereUuid('item');
+ Route::post('/tasks','task');Route::post('/tasks/{item}','taskStatus')->whereUuid('item');
+ Route::post('/tables','table');Route::post('/seat/{item}','seat')->whereUuid('item');
+ Route::post('/rsvp/{item}','rsvpLink')->whereUuid('item');
+ Route::post('/logo','logo')->middleware('throttle:20,1');
+ Route::post('/templates','template');Route::post('/templates/{item}','applyTemplate')->whereUuid('item');
+ Route::post('/documents','document');
+ Route::get('/documents/{item}/pdf','documentPdf')->whereUuid('item')->middleware('throttle:20,1');
+});

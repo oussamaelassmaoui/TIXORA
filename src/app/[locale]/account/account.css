@@ -96,3 +96,13 @@
 
 /* V30: explicit opt-in for a trusted personal device. */
 .customer-form .customer-remember{display:flex;align-items:flex-start;gap:10px;font-size:.9rem;color:inherit;font-weight:500;cursor:pointer}.customer-form .customer-remember input{flex:0 0 auto;width:18px;height:18px;min-height:0;margin:2px 0 0;padding:0;accent-color:#aa91f5}.customer-remember span{min-width:0}.customer-remember small{display:block;margin-top:3px;font-weight:400;color:var(--muted)}
+
+/* V36 – ticket account, including long ticket IDs and international names. */
+.customer-main,.customer-auth,.customer-orders,.customer-order,.customer-order-content,.customer-tickets,.customer-ticket,.customer-order-info>div,.customer-ticket-actions,.customer-actions,.customer-nav>*{min-inline-size:0;max-inline-size:100%}
+.customer-main,.customer-auth,.customer-qr-body{overflow-wrap:anywhere}
+.customer-nav nav{flex-wrap:wrap;justify-content:flex-end}
+.customer-secondary{white-space:normal;text-align:center;overflow-wrap:anywhere;max-inline-size:100%}
+.customer-ticket-actions>button,.customer-ticket-actions>a{min-inline-size:0;max-inline-size:100%}
+.customer-status{max-inline-size:calc(100% - 28px);overflow-wrap:anywhere}
+@media(max-width:640px){.customer-nav{flex-wrap:wrap;padding-block:8px}.customer-ticket-actions{justify-content:stretch}.customer-qr-close{min-height:44px;min-width:44px}.customer-qr-body h2{padding-inline:28px}.customer-refund select,.customer-refund textarea{font-size:16px}}
+@media(max-width:360px){.customer-heading .customer-actions{grid-template-columns:minmax(0,1fr)}}

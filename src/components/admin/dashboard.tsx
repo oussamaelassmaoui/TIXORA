@@ -16,6 +16,7 @@ import SecurityPanel from './security-panel';
 import FinancePanel from './finance-panel';
 import OrganizerProfileManager from './organizer-profile-manager';
 import SeatingPanel from './seating-panel';
+import PrivateEvents from './private-events';
 import {financeAccess} from '@/lib/finance';
 import {prepareCover,imageForm} from '@/lib/prepare-cover';
 import ImageUploadField,{UploadProgress} from './image-upload-field';
@@ -23,7 +24,7 @@ import EventCategoryManager from './event-category-manager';
 import QrCamera from './qr-camera';
 import TicketDocument, {type TicketDocumentData} from './ticket-document';
 
-type Section='overview'|'events'|'orders'|'tickets'|'customers'|'staff'|'scanner'|'reports'|'promos'|'refunds'|'eventCategories'|'security'|'finance'|'seating'|'organizerProfiles';
+type Section='overview'|'events'|'orders'|'tickets'|'customers'|'staff'|'scanner'|'reports'|'promos'|'refunds'|'eventCategories'|'security'|'finance'|'seating'|'organizerProfiles'|'privateEvents';
 type Copy=typeof copy.fr;
 const navigation=[{key:'overview',icon:LayoutDashboard},{key:'events',icon:CalendarDays},{key:'eventCategories',icon:Tag},{key:'orders',icon:ShoppingBag},{key:'tickets',icon:Ticket},{key:'customers',icon:Users},{key:'reports',icon:ChartNoAxesCombined},{key:'promos',icon:Tag},{key:'refunds',icon:Undo2},{key:'scanner',icon:ScanLine},{key:'staff',icon:UserRoundCog}] as const;
 const categoriesImages:Record<string,string>={music:'/images/music.jpg',festival:'/images/festival.jpg',business:'/images/conference.jpg',art:'/images/art.jpg',sport:'/images/eventora-fallback.svg',workshop:'/images/eventora-fallback.svg',exhibition:'/images/eventora-fallback.svg',other:'/images/eventora-fallback.svg'};
@@ -41,7 +42,7 @@ function exportCSV(data:AdminData,locale:Locale,t:Copy){
  const link=document.createElement('a');link.href=url;link.download='TIXORA-commandes.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 export default function AdminDashboard({user,locale,data,mutate,logout,refresh,busy,pro=false}:{user:StaffUser;locale:Locale;data:AdminData;mutate:Mutate;logout:()=>Promise<void>;refresh:()=>Promise<void>;busy:boolean;pro?:boolean}){
- const t={...copy[locale],organizerProfiles:locale==='ar'?(user.role==='admin'?'ملفات المنظمين':'ملفي العام'):(user.role==='admin'?'Profils organisateurs':'Mon profil public')};
+ const t={...copy[locale],privateEvents:locale==='ar'?'الفعاليات الخاصة':'Événements privés',organizerProfiles:locale==='ar'?(user.role==='admin'?'ملفات المنظمين':'ملفي العام'):(user.role==='admin'?'Profils organisateurs':'Mon profil public')};
  const [section,setSection]=useState<Section>('overview');
  const [seatingEvent,setSeatingEvent]=useState('');
  const [mobile,setMobile]=useState(false);
@@ -183,6 +184,7 @@ export default function AdminDashboard({user,locale,data,mutate,logout,refresh,b
     {canManageExtras&&<button type="button" className={'a-nav-item '+(section==='seating'?'selected':'')} onClick={()=>{setSeatingEvent('');go('seating');}}><Ticket size={19}/><span>{t.seating}</span></button>}
     {financeAccess(user.role)&&<button type="button" className={'a-nav-item '+(section==='finance'?'selected':'')} aria-current={section==='finance'?'page':undefined} onClick={()=>go('finance')}><Wallet size={19}/><span>{t.finance}</span>{section==='finance'&&<i/>}</button>}
     {canManageExtras&&<button type="button" className={'a-nav-item '+(section==='organizerProfiles'?'selected':'')} aria-current={section==='organizerProfiles'?'page':undefined} onClick={()=>go('organizerProfiles')}><Globe2 size={19}/><span>{t.organizerProfiles}</span></button>}
+    {(user.role==='admin'||user.role==='manager')&&<button type="button" className={'a-nav-item '+(section==='privateEvents'?'selected':'')} onClick={()=>go('privateEvents')} aria-current={section==='privateEvents'?'page':undefined}><CalendarDays size={19}/><span>{t.privateEvents}</span></button>}
     <span className="a-nav-label">{t.operation}</span>
     {navigation.slice(9).filter(x=>x.key!=='staff'||canManageExtras).map(({key,icon:Icon})=><button key={key} className={'a-nav-item '+(section===key?'selected':'')} aria-current={section===key?'page':undefined} onClick={()=>go(key)}><Icon size={19}/><span>{t[key]}</span>{section===key&&<i/>}</button>)}
     {user.role==='admin'&&<><span className="a-nav-label">{ar?'الإدارة':'ADMINISTRATION'}</span><button type="button" className={'a-nav-item a-nav-security '+(section==='security'?'selected':'')} aria-current={section==='security'?'page':undefined} onClick={()=>go('security')}><ShieldCheck size={19}/><span>{t.security}</span>{section==='security'&&<i/>}</button></>}
@@ -202,6 +204,7 @@ export default function AdminDashboard({user,locale,data,mutate,logout,refresh,b
      <section className="a-panel a-upcoming"><div className="a-panel-head"><h2>{t.upcoming}</h2><button className="a-text-button" onClick={()=>go('events')}>{t.seeAll}<ArrowRight size={16} className="a-direction"/></button></div><div className="a-event-grid">{data.events.filter(e=>e.status==='published'&&e.date>=data.today).slice(0,3).map(e=><article className="a-event-card" key={e.id}><div className="a-event-image"><Image src={e.image} alt="" fill sizes="(max-width: 750px) 90vw, 28vw" style={{objectFit:'cover'}}/><span>{categoryLabel(e,locale)}</span></div><div className="a-event-info"><span className="a-event-date">{formatDate(e.date,locale)}</span><h3>{e.title[locale]}</h3><div className="a-progress-label"><span>{t.sold}</span><strong dir="ltr">{sold(data,e.id)} / {e.capacity}</strong></div><div className="a-progress"><i style={{width:Math.min(100,sold(data,e.id)/e.capacity*100)+'%'}}/></div><button className="a-text-button" onClick={()=>openEvent(e)}><Pencil size={14}/>{t.edit}</button></div></article>)}</div>{!data.events.some(e=>e.status==='published'&&e.date>=data.today)&&<p className="a-empty">{t.empty}</p>}</section>
      <section className="a-panel a-data-panel"><div className="a-panel-head"><h2>{t.recent}</h2><button className="a-text-button" onClick={()=>go('orders')}>{t.seeAll}<ArrowRight size={16} className="a-direction"/></button></div>{ordersTable(recent.slice(0,5))}</section>
     </>}
+    {section==='privateEvents'&&(user.role==='admin'||user.role==='manager')&&<PrivateEvents locale={locale}/>}
     {section==='organizerProfiles'&&canManageExtras&&<OrganizerProfileManager locale={locale} admin={user.role==='admin'}/>}
     {section==='seating'&&canManageExtras&&<SeatingPanel key={seatingEvent} events={data.events} today={data.today} initialId={seatingEvent} locale={locale} refresh={refresh} onEditEvent={openEvent}/>}
     {section==='finance'&&financeAccess(user.role)&&<FinancePanel locale={locale} admin={user.role==='admin'}/>}

@@ -17,3 +17,10 @@
 .seo-rates{margin-top:16px;list-style:none;padding:0}.seo-rates li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:12px;padding-block:12px;border-bottom:1px solid var(--border)}.seo-rates small{color:var(--muted)}
 .seo-footer{padding-top:20px;color:var(--muted);text-align:center}.seo-footer a{color:var(--accent)}
 @media(max-width:480px){.seo-booking .btn{width:100%}.seo-event-nav{gap:8px}.seo-back{font-size:12px}.seo-rates li{grid-template-columns:1fr auto}.seo-rates small{grid-column:1/-1}}
+
+/* V36 — public event permalink. */
+.seo-event-nav>*,.seo-booking>*,.seo-rates li>*,.seo-facts span{min-inline-size:0;max-inline-size:100%}
+.seo-event-nav{flex-wrap:wrap}
+.seo-back svg{flex:none}
+.seo-rates li{grid-template-columns:minmax(0,1fr) minmax(0,auto) minmax(0,auto)}
+@media(max-width:480px){.seo-booking{padding:14px;gap:14px}.seo-rates li{grid-template-columns:minmax(0,1fr) minmax(0,auto)}}

@@ -8,6 +8,7 @@ import type {CheckIn,StaffUser} from '@/lib/admin';
 import type {Mutate} from './gate';
 import {copy} from './copy';
 import QrCamera from './qr-camera';
+import PrivateScanner from './private-scanner';
 
 export default function ScannerWorkspace({locale,user,history,mutate,logout,refresh,busy,pro=false}:{locale:Locale;user:StaffUser;history:CheckIn[];mutate:Mutate;logout:()=>Promise<void>;refresh:()=>Promise<void>;busy:boolean;pro?:boolean}){
  const ar=locale==='ar', t=copy[locale];
@@ -36,5 +37,5 @@ export default function ScannerWorkspace({locale,user,history,mutate,logout,refr
  {result&&<div className={'a-scan-result '+result.result} role="status">{result.result==='valid'?<Check size={24}/>:<CircleAlert size={24}/>}<div><strong>{t[result.result]}</strong>{result.seatLabel&&<p>{ar?'المقعد':'Place'}: <bdi>{result.seatLabel}</bdi></p>}{result.customer&&<p>{result.customer}{result.checkedAt?' · '+dateTime(result.checkedAt):''}</p>}</div></div>}
  </section><section className="a-panel a-data-panel"><div className="a-panel-head"><div><h2>{t.checkinHistory}</h2><p>{ar?'آخر 100 عملية دخول اليوم':'100 dernières entrées du jour'}</p></div></div>
  <div className="a-controller-history">{history.length?history.map(h=><article key={h.id}><span className="a-metric-icon green"><Check size={18}/></span><div><strong>{h.customer}</strong><small>{h.event?.[locale]} · {h.operator??'—'}</small></div><time>{dateTime(h.checkedAt)}</time></article>):<p className="a-empty">{t.empty}</p>}</div>
- </section></main></div>;
+ </section><PrivateScanner locale={locale}/></main></div>;
 }

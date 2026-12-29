@@ -30,3 +30,8 @@
 .pro-wordmark{display:inline-block;flex:none;border:1px solid #67518d;border-radius:6px;background:#2c2045;color:#e8ddff;padding:4px 8px;font-size:11px;font-weight:800;line-height:1;letter-spacing:.07em}
 .admin-app .a-controller-header .pro-wordmark{font-size:10px;padding:4px 6px}
 @media(max-width:420px){.admin-app .a-controller-header .pro-wordmark{display:none}}
+
+/* V36 — installation banner remains contained on tablets and desktop PWA. */
+.pwa-install,.pwa-install-main,.pwa-install-copy,.pwa-install-help,.pro-install-shell{min-inline-size:0;max-inline-size:100%}
+.pwa-install-main{flex-wrap:wrap}
+.pwa-install-button{max-inline-size:100%;min-inline-size:0}

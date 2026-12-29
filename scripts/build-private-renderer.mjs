@@ -1,0 +1,2 @@
+import {build} from 'esbuild';
+await build({entryPoints:['scripts/render-private-invitation.mjs'],outfile:'backend/resources/ticket-pdf/render-private-invitation.mjs',platform:'node',format:'esm',target:'node20',bundle:true,minifySyntax:true,define:{'process.env.TIXORA_PRIVATE_BUNDLE':JSON.stringify('1')},banner:{js:"import {createRequire as __tixoraRequire} from 'node:module'; const require=__tixoraRequire(import.meta.url);"},legalComments:'eof'});

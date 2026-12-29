@@ -1,0 +1,11 @@
+'use client';
+import {useEffect,useRef,useState} from 'react';
+import {api} from '@/lib/api';
+type Rsvp={title:string;date:string;time:string;venue:string;places:number;response:'pending'|'confirmed'|'declined'};
+export default function PrivateRsvp({locale}:{locale:'fr'|'ar'}){
+ const ar=locale==='ar',L=(fr:string,a:string)=>ar?a:fr;
+ const token=useRef('');const [data,setData]=useState<Rsvp|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(true);
+ useEffect(()=>{let active=true;void Promise.resolve().then(async()=>{const t=location.hash.slice(1);if(!active)return;if(!/^[a-f0-9]{64}$/.test(t)){setError(locale==='ar'?'الرابط غير متاح.':'Lien indisponible.');setBusy(false);return;}token.current=t;try{const v=await api<Rsvp>('private-rsvp','POST',{token:t});if(active)setData(v);}catch{if(active)setError(locale==='ar'?'الدعوة غير متاحة.':'Invitation indisponible.');}finally{if(active)setBusy(false);}});return()=>{active=false;};},[locale]); // token stays in fragment, never in API URL
+ async function answer(response:'confirmed'|'declined'){setBusy(true);setError('');try{setData(await api<Rsvp>('private-rsvp','POST',{token:token.current,response}));}catch{setError(L('Impossible de confirmer.','تعذر التأكيد.'));}finally{setBusy(false);}}
+ return <main className="private-rsvp"><section className="private-rsvp-card"><h1>TIXORA · {L('Invitation privée','دعوة خاصة')}</h1>{error&&<p role="alert">{error}</p>}{data&&<><h2>{data.title}</h2><p>{data.date} · {data.time}</p><p>{data.venue}</p><p>{L('Personnes','الأشخاص')} : {data.places}</p><p>{L('Réponse','الرد')} : {data.response==='confirmed'?L('Confirmée','مؤكد'):data.response==='declined'?L('Déclinée','مرفوض'):L('En attente','قيد الانتظار')}</p><div className="private-rsvp-actions"><button disabled={busy} onClick={()=>void answer('confirmed')} style={{background:'#ac92fc',color:'#13111b',padding:12,borderRadius:12}}>{L('Je serai présent','سأحضر')}</button><button disabled={busy} onClick={()=>void answer('declined')} style={{border:'1px solid #aaa',padding:12,borderRadius:12}}>{L('Je ne pourrai pas venir','لن أتمكن من الحضور')}</button></div></>}{busy&&<p role="status">{L('Chargement…','جاري التحميل…')}</p>}<p>{L('Aucun paiement demandé. Ce lien ne remplace pas votre QR d’entrée.','لا يوجد دفع. لا يعوض هذا الرابط رمز الدخول.')}</p></section></main>;
+}

@@ -455,3 +455,56 @@ h2{font-size:clamp(25px,3vw,37px);font-weight:850;line-height:1.15;letter-spacin
 
 /* V31 public organizer identity */
 .org-avatar{display:inline-grid;place-items:center;width:54px;height:54px;flex:none;overflow:hidden;border-radius:12px;background:#362758;color:#c6afff}.org-avatar img{width:100%;height:100%;object-fit:contain;background:#fff}.org-name{display:inline-flex;align-items:center;gap:7px;min-width:0;overflow-wrap:anywhere}.org-verified{color:#b59bff;flex:none}.org-event-link{display:flex;align-items:center;gap:12px;border:1px solid var(--border);border-radius:12px;padding:12px;margin-block:17px;background:var(--panel);text-align:start;min-width:0}.org-event-link>span:nth-child(2){flex:1;min-width:0;display:grid;gap:4px}.org-event-link small{color:var(--muted);font-size:12px}.org-event-link .org-name{font-weight:700}.org-chevron{flex:none;color:var(--accent)}[dir=rtl] .org-chevron{transform:rotate(180deg)}.org-event-link:hover{border-color:var(--accent)}
+
+/* V36 — prevent intrinsic sizing from widening public layouts. */
+.public-home,.public-home main,.public-home .container,.event-dialog,.dialog-content,.dialog-body{min-inline-size:0;max-inline-size:100%}
+.public-home,.event-dialog,.seo-event,.org-page,.customer-main,.private-rsvp{overflow-wrap:anywhere}
+.public-home :is(.section-heading,.event-bottom,.event-heading,.availability-heading,.featured-meta,.featured-actions,.footer-inner){min-inline-size:0;flex-wrap:wrap}
+.public-home :is(.section-heading,.event-bottom,.event-heading,.featured-meta,.featured-actions,.footer-inner)>*{min-inline-size:0;max-inline-size:100%}
+.public-home .search-panel,.public-home .category-grid,.public-home .event-grid{min-inline-size:0}
+.public-home .search-field,.public-home .search-field>*:not(svg){min-inline-size:0;max-inline-size:100%}
+.public-home .event-date,.public-home .event-location{min-inline-size:0;max-inline-size:100%;overflow-wrap:anywhere}
+.public-home .event-date svg,.public-home .event-location svg,.public-home .featured-meta svg{flex-shrink:0}
+.public-home .event-card .event-bottom{align-items:center}
+.public-home .event-bottom>div{flex:1 1 110px}
+.btn,.event-share-action{min-inline-size:0;max-inline-size:100%;white-space:normal;overflow-wrap:anywhere;text-align:center}
+.btn svg{flex-shrink:0}
+.booking-form,.booking-form label,.booking-form input,.booking-form select,.booking-form fieldset,.ticket-option-heading>*{min-inline-size:0;max-inline-size:100%}
+.ticket-option-heading b{white-space:normal;overflow-wrap:anywhere}
+.seat-picker,.seat-plan,.seat-scroll{min-inline-size:0;max-inline-size:100%}
+.seat-scroll{inline-size:100%}
+.site-header .nav-actions{max-inline-size:100%}
+.public-home .event-view-tabs,.public-home .filters{flex-wrap:wrap}
+.private-rsvp{inline-size:min(100% - 24px,560px);margin:clamp(20px,7vw,60px) auto;min-inline-size:0}
+.private-rsvp-card{display:grid;gap:14px;padding:clamp(16px,4vw,24px);border:1px solid #5f507e;border-radius:20px;background:#171824;color:#fff;min-inline-size:0}
+.private-rsvp-card h1{font-size:clamp(21px,4vw,28px);font-weight:800}
+.private-rsvp-card h2{font-size:clamp(18px,3.5vw,22px);font-weight:700}
+.private-rsvp-actions{display:flex;flex-wrap:wrap;gap:10px}
+.private-rsvp-actions button{flex:1 1 180px;min-inline-size:0;min-height:44px;overflow-wrap:anywhere}
+@media(max-width:1100px){
+ .site-header .nav-cta{display:none}
+}
+@media(max-width:640px){
+ .site-header .nav-actions{flex-wrap:wrap}
+ .public-home .search-panel{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .public-home .search-field select{width:100%}
+ .event-dialog{width:calc(100% - 18px)}
+ .event-dialog .dialog-body input:not([type=radio],[type=checkbox]),.event-dialog select{font-size:16px;min-height:44px}
+ .seat-cell{width:40px;height:40px;flex-basis:40px}
+ .private-rsvp-actions button{flex-basis:100%}
+}
+@media(max-width:360px){
+ .public-home .search-panel{grid-template-columns:minmax(0,1fr)}
+ .public-home .search-field,.public-home .search-btn{grid-column:1/-1}
+ .public-home .featured-controls{flex-wrap:wrap}
+ .public-home .category-grid{grid-template-columns:minmax(0,1fr)}
+}
+@media(min-width:851px){
+ .public-home .search-panel{grid-template-columns:minmax(0,1.6fr) repeat(2,minmax(0,1fr)) auto}
+ .public-home .category-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+@media(min-width:641px) and (max-width:850px){
+ .public-home .search-panel{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+.public-home .text-link,.public-home .result-count{white-space:normal;overflow-wrap:anywhere}
+.public-home .text-link svg{flex:none}

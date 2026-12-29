@@ -3,7 +3,7 @@ import {useEffect,useRef,useState} from 'react';
 import type {Locale} from '@/lib/events';
 import {CameraOff} from 'lucide-react';
 
-export default function QrCamera({locale,onCode,onClose}:{locale:Locale;onCode:(code:string)=>void;onClose:()=>void}){
+export default function QrCamera({locale,onCode,onClose,privateCode=false}:{privateCode?:boolean;locale:Locale;onCode:(code:string)=>void;onClose:()=>void}){
  const ar=locale==='ar';
  const video=useRef<HTMLVideoElement>(null);
  const callbacks=useRef({onCode,onClose});
@@ -35,7 +35,7 @@ export default function QrCamera({locale,onCode,onClose}:{locale:Locale;onCode:(
       ctx.drawImage(v,0,0,canvas.width,canvas.height);
       const img=ctx.getImageData(0,0,canvas.width,canvas.height);
       const found=jsQR(img.data,img.width,img.height,{inversionAttempts:'attemptBoth'});
-      if(found&&/^[0-9a-f]{48}$/i.test(found.data.trim())){
+      if(found&&(privateCode?/^P-[0-9a-f]{48}$/i:/^[0-9a-f]{48}$/i).test(found.data.trim())){
        halt();callbacks.current.onCode(found.data.trim().toUpperCase());return;
       }
      }
@@ -45,7 +45,7 @@ export default function QrCamera({locale,onCode,onClose}:{locale:Locale;onCode:(
    }catch(err){if(!stopped){setError(err instanceof Error&&err.name==='NotAllowedError'?(ar?'اسمح بالوصول إلى الكاميرا.':'Autorisez l’accès à la caméra.'):(err as Error).message);halt();}}
   }
   void start();return halt;
- },[ar]);
+ },[ar,privateCode]);
  return <div className="a-camera" aria-label={ar?'ماسح رمز التذكرة':'Scanner QR'}>
   <div className="a-camera-frame"><video ref={video} muted playsInline autoPlay aria-label={ar?'معاينة الكاميرا':'Aperçu caméra'}/>{ready&&!error&&<div className="a-camera-target" aria-hidden="true"/>}</div>
   {!ready&&!error&&<p role="status">{ar?'جاري تشغيل الكاميرا…':'Démarrage de la caméra…'}</p>}

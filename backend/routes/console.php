@@ -54,3 +54,21 @@ Artisan::command('tixora:pdf-check', function () {
         $this->error('PDF renderer failed. See the TIXORA PDF generation failed entry in Laravel logs.');return 1;
     }
 })->purpose('Check the portable PDF renderer without accessing customer data');
+
+// Opt-in only; each reminder is queued at most once. No sends on deploy/migration.
+Artisan::command('tixora:private-reminders',function(){
+ $now=\Illuminate\Support\Carbon::now('Africa/Casablanca');$count=0;
+ foreach(\Illuminate\Support\Facades\DB::table('private_events')->where('status','draft')->where('reminders_enabled',true)->whereBetween('date',[$now->toDateString(),$now->copy()->addDay()->toDateString()])->get() as $e){
+  $start=\Illuminate\Support\Carbon::parse($e->date.' '.$e->time,'Africa/Casablanca');
+  if($start->lte($now)||$start->gt($now->copy()->addHours(24))||!\App\Services\PrivateFinance::ready($e))continue;
+  foreach(\Illuminate\Support\Facades\DB::table('private_guests')->where('event_id',$e->id)->whereNull('revoked_at')->whereNotNull('code')->whereNotNull('email')->where('rsvp_status','!=','declined')->whereNull('reminder_status')->limit(100)->get(['id']) as $g){
+   \Illuminate\Support\Facades\DB::transaction(function()use($e,$g,&$count){
+    if(\Illuminate\Support\Facades\DB::table('private_guests')->where('id',$g->id)->whereNull('reminder_status')->update(['reminder_status'=>'queued'])===1){
+     \App\Jobs\SendPrivateReminder::dispatch($e->id,$g->id)->onQueue('tickets')->afterCommit();$count++;
+    }
+   });
+  }
+ }
+ $this->info('Private reminders queued: '.$count);
+})->purpose('Queue opt-in private event reminders in the 24h window');
+\Illuminate\Support\Facades\Schedule::command('tixora:private-reminders')->everyFifteenMinutes()->withoutOverlapping();

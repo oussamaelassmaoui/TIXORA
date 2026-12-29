@@ -16,9 +16,9 @@
 .customer-form button:disabled,.customer-secondary:disabled,.customer-download-all:disabled{opacity:.5;cursor:not-allowed}
 .customer-auth-actions{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12px;color:#c5afff}
 .customer-auth-actions button:disabled{color:#a6a2b3}
-.customer-protection,.customer-email{display:flex;align-items:center;justify-content:center;gap:7px;color:#b8a5eb;font-size:12px;overflow-wrap:anywhere}
+.customer-protection,.customer-email{display:flex;align-items:center;justify-content:center;gap:7px;color:#b8a5eb;font-size:12px;overflow-wrap:break-word}
 .customer-email svg{flex:none}
-.customer-error{padding:12px 14px;color:#ffb4bc!important;background:#521c292f;border:1px solid #8b3e50;border-radius:9px;font-size:13px!important;overflow-wrap:anywhere;margin-block:12px}
+.customer-error{padding:12px 14px;color:#ffb4bc!important;background:#521c292f;border:1px solid #8b3e50;border-radius:9px;font-size:13px!important;overflow-wrap:break-word;margin-block:12px}
 .customer-heading{display:flex;justify-content:space-between;align-items:end;gap:18px;flex-wrap:wrap;margin-bottom:27px}
 .customer-heading h1{font-size:44px;line-height:1.1;font-weight:850;margin:9px 0}
 .customer-heading .customer-email{justify-content:start}
@@ -39,14 +39,14 @@
 .customer-status.paid{background:#164b3a;color:#8de8c6}
 .customer-status.pending{background:#59421a;color:#ffda92}
 .customer-order-content{padding:23px;min-width:0}
-.customer-order-content h2{font-size:23px;font-weight:800;overflow-wrap:anywhere;line-height:1.25}
+.customer-order-content h2{font-size:23px;font-weight:800;overflow-wrap:break-word;line-height:1.25}
 .customer-event-meta{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;margin-top:12px;color:#c0b3d9}
 .customer-event-meta span{display:inline-flex;align-items:center;gap:6px}
 .customer-event-meta svg{flex:none}
 .customer-order-info{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr);gap:14px;margin-block:18px;padding-block:13px;border-block:1px solid #302a3b}
 .customer-order-info small{display:block;font-size:11px;color:#aaa5b9}
-.customer-order-info code{display:block;overflow-wrap:anywhere;font-size:11px;margin-top:5px;color:#d9ccf7}
-.customer-order-info strong{font-size:14px;overflow-wrap:anywhere}
+.customer-order-info code{display:block;overflow-wrap:break-word;font-size:11px;margin-top:5px;color:#d9ccf7}
+.customer-order-info strong{font-size:14px;overflow-wrap:break-word}
 .customer-download-all{font-size:13px;min-height:42px;justify-content:center}
 .customer-tickets{display:grid;gap:7px;margin-top:13px}
 .customer-ticket{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid #332b42;background:#1c1925;border-radius:10px}
@@ -60,7 +60,7 @@
 .customer-qr-dialog{margin:auto;width:min(420px,calc(100% - 28px));max-height:calc(100dvh - 30px);overflow:auto;background:#191525;color:#fff;border:1px solid #53416c;border-radius:20px;padding:0}
 .customer-qr-dialog::backdrop{background:#000b;backdrop-filter:blur(4px)}
 .customer-qr-body{display:grid;justify-items:center;gap:12px;padding:25px;text-align:center;position:relative}
-.customer-qr-body h2{font-size:19px;font-weight:800;line-height:1.3;overflow-wrap:anywhere;max-width:100%}
+.customer-qr-body h2{font-size:19px;font-weight:800;line-height:1.3;overflow-wrap:break-word;max-width:100%}
 .customer-qr-body>svg{color:#cdb7ff}
 .customer-qr-body img{width:100%;max-width:320px;height:auto;border-radius:9px}
 .customer-qr-close{position:absolute;inset-inline-end:10px;top:10px}
@@ -77,14 +77,14 @@
  .customer-main{width:calc(100% - 28px);padding-block:22px 44px}
  .customer-heading,.customer-heading>div,.customer-order-content,.customer-auth{min-width:0}
  .customer-heading h1{font-size:30px}
- .customer-heading .customer-email b{min-width:0;overflow-wrap:anywhere}
+ .customer-heading .customer-email b{min-width:0;overflow-wrap:break-word}
  .customer-heading .customer-actions{width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
  .customer-secondary,.customer-filters .filter{min-height:44px;white-space:normal;text-align:center}
  .customer-auth{margin:8px auto;padding:22px 16px}
  .customer-form input{font-size:16px;min-height:46px}
  .customer-order-cover{height:auto;min-height:0;aspect-ratio:16/8}
  .customer-order-content{padding:15px}
- .customer-event-meta span{min-width:0;overflow-wrap:anywhere}
+ .customer-event-meta span{min-width:0;overflow-wrap:break-word}
  .customer-order-info{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
  .customer-download-all{white-space:normal;min-height:44px;text-align:center}
  .customer-ticket-actions{flex:1 1 100%;display:flex;justify-content:flex-end}
@@ -99,10 +99,52 @@
 
 /* V36 – ticket account, including long ticket IDs and international names. */
 .customer-main,.customer-auth,.customer-orders,.customer-order,.customer-order-content,.customer-tickets,.customer-ticket,.customer-order-info>div,.customer-ticket-actions,.customer-actions,.customer-nav>*{min-inline-size:0;max-inline-size:100%}
-.customer-main,.customer-auth,.customer-qr-body{overflow-wrap:anywhere}
+.customer-main,.customer-auth,.customer-qr-body{overflow-wrap:break-word}
 .customer-nav nav{flex-wrap:wrap;justify-content:flex-end}
-.customer-secondary{white-space:normal;text-align:center;overflow-wrap:anywhere;max-inline-size:100%}
+.customer-secondary{white-space:normal;text-align:center;overflow-wrap:break-word;max-inline-size:100%}
 .customer-ticket-actions>button,.customer-ticket-actions>a{min-inline-size:0;max-inline-size:100%}
-.customer-status{max-inline-size:calc(100% - 28px);overflow-wrap:anywhere}
+.customer-status{max-inline-size:calc(100% - 28px);overflow-wrap:break-word}
 @media(max-width:640px){.customer-nav{flex-wrap:wrap;padding-block:8px}.customer-ticket-actions{justify-content:stretch}.customer-qr-close{min-height:44px;min-width:44px}.customer-qr-body h2{padding-inline:28px}.customer-refund select,.customer-refund textarea{font-size:16px}}
 @media(max-width:360px){.customer-heading .customer-actions{grid-template-columns:minmax(0,1fr)}}
+
+.customer-qr-dialog.tix-full-qr{width:min(100%,640px);max-height:100dvh}
+.customer-qr-dialog.tix-full-qr img{width:min(100%,420px);height:auto;aspect-ratio:1;object-fit:contain;background:white}
+@media(max-width:600px){.customer-qr-dialog.tix-full-qr{width:100%;height:100dvh;max-height:100dvh;border-radius:0;margin:0;box-sizing:border-box}.tix-full-qr .customer-qr-body{min-height:100%;justify-content:center;padding:24px 18px}}
+
+/* V40 wallet: retain all authenticated QR/PDF/refund actions. */
+.premium-wallet{max-width:1200px}
+.wallet-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:20px}
+.wallet-tab{display:grid;gap:5px;text-align:start;border:1px solid #392f49;background:#17141f;border-radius:12px;padding:14px;color:#eee6fb}
+.wallet-tab small{font-size:12px;color:#baafcf}
+.wallet-tab strong{font-size:26px;font-weight:800;color:#dfd2ff}
+.wallet-tab.selected{border-color:#a78bfa;background:#2c2140}
+.wallet-activity{border:1px solid #40344e;background:#191521;border-radius:12px;margin-bottom:23px;padding:14px;scroll-margin-top:16px}
+.wallet-activity summary{display:flex;align-items:center;gap:8px;color:#e5d8ff;flex-wrap:wrap;cursor:pointer}
+.wallet-activity summary>span{margin-inline-start:auto;color:#baaecc;font-size:12px}
+.wallet-activity-content{display:grid;gap:10px;margin-top:13px}
+.wallet-activity-content>p{font-size:12px;color:#b8adca}
+.wallet-activity-content>.customer-secondary{justify-self:start}
+.wallet-notice{display:flex;align-items:center;gap:10px;min-width:0;padding:11px;background:#211b2c;border-radius:8px;border-inline-start:3px solid transparent}
+.wallet-notice.unread{border-inline-start-color:#ac91ff}
+.wallet-notice>svg{flex-shrink:0;color:#bfa6ff}
+.wallet-notice>div{min-width:0;flex:1;display:grid;gap:3px;overflow-wrap:anywhere}
+.wallet-notice>div span{font-size:12px;color:#b5a9c8}
+.wallet-countdown{display:inline-flex;color:#c3b0ff;border:1px solid #493964;border-radius:6px;background:#251d37;padding:3px 7px;font-size:11px;margin-top:6px}
+.premium-wallet .customer-order{scroll-margin-top:16px}
+@media(min-width:1020px){.premium-wallet .customer-orders{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}.premium-wallet .customer-order{grid-template-columns:1fr}.premium-wallet .customer-order-cover{min-height:0;aspect-ratio:16/7}.premium-wallet .customer-order-content{padding:17px}.premium-wallet .customer-order-info{grid-template-columns:1fr 1fr}.premium-wallet .customer-order-info>div:first-child{grid-column:1/-1}}
+@media(max-width:600px){.wallet-tabs{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.wallet-tab{padding:12px}.wallet-activity{padding:10px}.wallet-notice{flex-wrap:wrap}.wallet-notice>button{margin-inline-start:auto}}
+
+/* V41 — persistent inbox */
+.notification-center summary .notice-count{white-space:nowrap;border-radius:99px;background:#262032;padding:5px 9px}
+.notification-center summary .notice-count.active{color:#e3d5ff;background:#40305e}
+.notification-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.notification-center .wallet-notice{display:grid;grid-template-columns:36px minmax(0,1fr) auto;align-items:start;gap:10px;padding:12px;border:1px solid #393142;border-radius:10px}
+.notification-center .wallet-notice.unread{background:#242036;border-color:#66528f}
+.notice-icon{display:grid;place-items:center;border-radius:10px;width:36px;height:36px;background:#342949;color:#ceb6ff}
+.notice-copy{min-width:0;display:grid;gap:4px;overflow-wrap:break-word}
+.notice-copy time,.notification-push small{color:#b5a8c8;font-size:12px}
+.notice-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.notification-push{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-top:1px solid #40344e;padding-top:12px}
+.notification-push>div{flex:1 1 170px;min-width:0;display:grid;gap:4px}
+.notification-empty{display:grid;justify-items:center;gap:8px;color:#b5a8c8;padding:20px}
+@media(max-width:480px){.notification-center .wallet-notice{grid-template-columns:32px minmax(0,1fr)}.notice-actions{grid-column:2}.notification-toolbar .customer-secondary{font-size:12px}.notification-push>svg{display:none}}

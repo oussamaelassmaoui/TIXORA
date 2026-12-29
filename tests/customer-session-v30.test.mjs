@@ -1,3 +1,4 @@
+import {loadTicketPdf} from './load-ticket-pdf.mjs';
 // Actual Next route with mock Laravel, plus source integration checks. No real credentials.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -6,7 +7,7 @@ import ts from 'typescript';
 const read=p=>readFileSync(new URL(p,import.meta.url),'utf8');
 const route=read('../src/app/api/[...path]/route.ts');
 const require=createRequire(import.meta.url),{NextRequest}=require('next/server'),mod={exports:{}};
-const pdfMod={exports:{}};new Function('module','exports',ts.transpile(read('../src/lib/ticket-pdf.ts'),{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}))(pdfMod,pdfMod.exports);
+const pdfMod=loadTicketPdf();
 new Function('require','module','exports',ts.transpile(route,{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}))(key=>key==='@/lib/ticket-pdf'?pdfMod.exports:require(key),mod,mod.exports);
 const token='a'.repeat(64),cookie='tixora_customer_session',email='test@example.test';
 const oldFetch=globalThis.fetch,oldOrigin=process.env.EVENTORA_PUBLIC_ORIGIN,oldSecure=process.env.EVENTORA_SECURE_COOKIE;

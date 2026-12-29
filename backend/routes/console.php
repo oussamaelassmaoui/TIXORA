@@ -72,3 +72,16 @@ Artisan::command('tixora:private-reminders',function(){
  $this->info('Private reminders queued: '.$count);
 })->purpose('Queue opt-in private event reminders in the 24h window');
 \Illuminate\Support\Facades\Schedule::command('tixora:private-reminders')->everyFifteenMinutes()->withoutOverlapping();
+
+// V41: in-app reminders and optional generic Web Push, never on the reservation request path.
+Artisan::command('tixora:notification-reminders',function(){
+ \App\Services\CustomerNotifications::reminders();
+})->purpose('Record upcoming paid-event reminders');
+Artisan::command('tixora:push-key',function(){
+ if(\App\Services\CustomerWebPush::publicKey()){$this->info('VAPID key already configured.');return 0;}
+ if(!\App\Services\CustomerWebPush::generate()){$this->error('Unable to create VAPID key. Check PHP OpenSSL and private storage permissions.');return 1;}
+ $this->info('VAPID key created in private storage. Keep it backed up securely.');return 0;
+})->purpose('Create a persistent private Web Push signing key without exposing it');
+Artisan::command('tixora:push-send',function(){\App\Services\CustomerWebPush::drain();})->purpose('Process pending generic Web Push alerts');
+\Illuminate\Support\Facades\Schedule::command('tixora:notification-reminders')->everyFifteenMinutes()->withoutOverlapping();
+\Illuminate\Support\Facades\Schedule::command('tixora:push-send')->everyMinute()->withoutOverlapping();

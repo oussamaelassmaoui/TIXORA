@@ -27,7 +27,7 @@ class RefundController extends Controller
  public static function records(User $actor) {
   $users=DB::table('users')->pluck('name','id');
   return DB::table('ticket_refunds')->whereIn('order_id',EventAccess::orders($actor)->select('id'))->orderByDesc('created_at')->get()->map(fn($f)=>[
-   'id'=>$f->id,'orderId'=>$f->order_id,'quantity'=>(int)$f->quantity,'amount'=>((int)$f->amount_cents)/100,'status'=>$f->status,
+   'id'=>$f->id,'orderId'=>$f->order_id,'quantity'=>(int)$f->quantity,'amount'=>((int)$f->amount_cents)/100,'feeAmount'=>((int)$f->fee_cents)/100,'status'=>$f->status,
    'reason'=>$f->reason,'requestedBy'=>$f->requested_by===null?null:($users[$f->requested_by]??null),'confirmedBy'=>$users[$f->confirmed_by]??null,
    'date'=>(string)$f->created_at,'confirmedAt'=>$f->confirmed_at?(string)$f->confirmed_at:null,
   ])->values();
@@ -35,7 +35,7 @@ class RefundController extends Controller
  public function adminRequest(Request $r,string $id){return $this->requestRefund($r,$id,null);}
  public function customerRequest(Request $r,string $id,CustomerController $customer){return $this->requestRefund($r,$id,$customer->identity($r));}
  private function requestRefund(Request $r,string $id,?string $email) {
-  $v=$r->validate(['codes'=>'required|array|min:1|max:5','codes.*'=>'required|string|distinct|regex:/^[A-F0-9]{48}$/D','reason'=>'required|string|min:3|max:500']);
+  $v=$r->validate(['codes'=>'required|array|min:1|max:5','codes.*'=>'required|string|distinct|regex:/^[A-F0-9]{48}$/D','reason'=>'required|string|min:3|max:500','fullRefund'=>'sometimes|boolean','expectedRefundCents'=>'sometimes|integer|min:0|max:500000000']);
   $result=DB::transaction(function() use($r,$id,$email,$v) {
    [$e,$o]=$this->lockedOrder($id);
    if($email!==null)abort_unless(hash_equals($email,strtolower($o->email)),404);
@@ -48,15 +48,20 @@ class RefundController extends Controller
    abort_if($count>$active,409,'TICKET_UNAVAILABLE');
    $selected=DB::table('tickets')->where('order_id',$id)->whereIn('code',$v['codes'])->lockForUpdate()->get();
    abort_unless($selected->count()===$count&&$selected->every(fn($t)=>$t->checked_at===null&&$t->refund_id===null),409,'TICKET_UNAVAILABLE');
-   $amount=(int)$o->unit_price_cents*$count;$refund=(string)Str::uuid();
-   DB::table('ticket_refunds')->insert(['id'=>$refund,'order_id'=>$id,'quantity'=>$count,'amount_cents'=>$amount,'status'=>'pending',
+   // Customer cannot waive fees. Staff may waive them explicitly; old staff clients default to full.
+   $full=$email===null&&($e->status!=='published'||!array_key_exists('fullRefund',$v)||(bool)$v['fullRefund']);
+   $quote=RefundPolicy::feeQuote($o,$count,$full);$amount=$quote['amount'];
+   abort_if(($quote['fee']>0&&!array_key_exists('expectedRefundCents',$v))||(array_key_exists('expectedRefundCents',$v)&&(int)$v['expectedRefundCents']!==$amount),409,'REFUND_AMOUNT_CHANGED');
+   $refund=(string)Str::uuid();
+   DB::table('ticket_refunds')->insert(['id'=>$refund,'order_id'=>$id,'quantity'=>$count,'amount_cents'=>$amount,'fee_cents'=>$quote['fee'],'status'=>'pending',
     'reason'=>$v['reason'],'requested_by'=>$email===null?$r->user()->id:null,'created_at'=>now(),'updated_at'=>now()]);
    $affected=DB::table('tickets')->whereIn('id',$selected->pluck('id'))->whereNull('refund_id')->whereNull('checked_at')->update(['refund_id'=>$refund,'updated_at'=>now()]);
    abort_unless($affected===$count,409,'TICKET_UNAVAILABLE');
    SeatInventory::releaseRefunded($id,$selected);
    DB::table('orders')->where('id',$id)->update(['cancelled_quantity'=>(int)$o->cancelled_quantity+$count,'refund_pending_cents'=>(int)$o->refund_pending_cents+$amount,
     'refund_pending_count'=>(int)$o->refund_pending_count+1,'updated_at'=>now()]);
-   return ['id'=>$refund,'amount'=>$amount/100,'quantity'=>$count,'status'=>'pending'];
+   \App\Services\CustomerNotifications::record($o,'refund_requested',$refund);
+   return ['id'=>$refund,'amount'=>$amount/100,'feeAmount'=>$quote['fee']/100,'quantity'=>$count,'status'=>'pending'];
   },3);
   $this->notice($result['id'],'requested');
   return response()->json($result,201);
@@ -75,6 +80,7 @@ class RefundController extends Controller
    DB::table('ticket_refunds')->where('id',$id)->update(['status'=>'confirmed','confirmed_by'=>$r->user()->id,'confirmed_at'=>now(),'updated_at'=>now()]);
    DB::table('orders')->where('id',$o->id)->update(['refund_pending_count'=>(int)$o->refund_pending_count-1,
     'refund_pending_cents'=>(int)$o->refund_pending_cents-(int)$f->amount_cents,'refunded_cents'=>(int)$o->refunded_cents+(int)$f->amount_cents,'updated_at'=>now()]);
+   \App\Services\CustomerNotifications::record($o,'refund_confirmed',$id);
    return ['ok'=>true];
   },3);
   $this->notice($id,'confirmed');
@@ -88,6 +94,7 @@ class RefundController extends Controller
    if($o->promo_id!==null)DB::table('promo_codes')->where('id',$o->promo_id)->where('uses','>',0)->decrement('uses',1,['updated_at'=>now()]);
    SeatInventory::releaseOrder($id);
    DB::table('orders')->where('id',$id)->update(['status'=>'cancelled','cancelled_at'=>now(),'updated_at'=>now()]);
+   \App\Services\CustomerNotifications::record($o,'reservation_cancelled');
    return ['ok'=>true];
   },3);
  }

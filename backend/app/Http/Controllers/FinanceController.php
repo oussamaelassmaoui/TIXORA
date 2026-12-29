@@ -21,11 +21,14 @@ final class FinanceController extends Controller
   $rate=$rates->first();$rateBps=$rate?(int)$rate->rate_bps:null;
   $totals=DB::table('orders')->where('event_id',$id)->where('status','paid')
    ->selectRaw('COALESCE(SUM(quantity * unit_price_cents),0) AS gross, COALESCE(SUM(refunded_cents),0) AS refunded, COALESCE(SUM(refund_pending_cents),0) AS pending')->first();
+  $fees=DB::table('ticket_refunds')->whereIn('order_id',DB::table('orders')->where('event_id',$id)->where('status','paid')->select('id'));
+  $confirmedFees=(int)(clone $fees)->where('status','confirmed')->sum('fee_cents');
+  $pendingFees=(int)(clone $fees)->where('status','pending')->sum('fee_cents');
   $records=DB::table('event_finance_settlements')->where('event_id',$id)->orderByDesc('created_at')->orderByDesc('id')->get();
   $active=$records->whereNull('voided_at');
   $numbers=EventFinance::calculate((int)$totals->gross,(int)$totals->refunded,(int)$totals->pending,$rateBps,
    (int)$active->where('direction','to_platform')->sum('amount_cents'),(int)$active->where('direction','to_organizer')->sum('amount_cents'));
-  return ['id'=>$id,'title'=>json_decode($event->title,true),'date'=>$event->date,
+  return ['cancellationFeeCents'=>$confirmedFees,'pendingCancellationFeeCents'=>$pendingFees,'id'=>$id,'title'=>json_decode($event->title,true),'date'=>$event->date,
    'organizer'=>DB::table('users')->where('id',$event->organizer_id)->value('name'),
    'rateBps'=>$rateBps,'rateLocked'=>$records->isNotEmpty(),
    'rateHistory'=>$rates->map(fn($r)=>['rateBps'=>(int)$r->rate_bps,'date'=>(string)$r->created_at])->values(),

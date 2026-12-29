@@ -19,7 +19,7 @@ Route::get('/organizers/{slug}',[OrganizerProfile::class,'show'])->where('slug',
 Route::get('/events', [C::class,'publicEvents'])->middleware('throttle:120,1');
 Route::get('/events/{id}/seats',[Seating::class,'publicMap'])->middleware('throttle:60,1');
 Route::post('/promo/quote',[Promo::class,'quote'])->middleware('throttle:20,1');
-Route::post('/orders', [C::class,'reserve'])->middleware('throttle:8,1');
+Route::post('/orders', [C::class,'reserve'])->middleware('throttle:public-reservations');
 Route::get('/covers/{name}', [C::class,'cover'])->middleware('throttle:120,1');
 Route::post('/orders/{id}/pdf', [C::class,'guestPdf'])->middleware('throttle:10,1');
 Route::post('/login', [C::class,'login'])->middleware('throttle:staff-login');
@@ -30,6 +30,15 @@ Route::prefix('customer')->group(function () {
     Route::post('/orders/{id}/refund',[Refund::class,'customerRequest'])->middleware('throttle:15,1');
     Route::post('/orders/{id}/cancel',[Refund::class,'customerCancel'])->middleware('throttle:15,1');
     Route::get('/orders',[Customer::class,'orders'])->middleware('throttle:120,1');
+    Route::controller(\App\Http\Controllers\CustomerNotificationController::class)->prefix('notifications')->group(function(){
+        Route::get('/','index')->middleware('throttle:60,1');
+        Route::get('/count','count')->middleware('throttle:60,1');
+        Route::post('/read','read')->middleware('throttle:60,1');
+        Route::post('/read-all','readAll')->middleware('throttle:20,1');
+        Route::get('/push','pushConfig')->middleware('throttle:30,1');
+        Route::post('/push/subscribe','subscribe')->middleware('throttle:10,1');
+        Route::post('/push/unsubscribe','unsubscribe')->middleware('throttle:10,1');
+    });
     Route::post('/logout',[Customer::class,'logout'])->middleware('throttle:120,1');
     Route::get('/orders/{id}/pdf',[Customer::class,'pdf'])->middleware('throttle:30,1');
     Route::get('/orders/{id}/tickets/{code}/pdf',[Customer::class,'individualPdf'])->middleware('throttle:30,1');

@@ -105,7 +105,11 @@ class CustomerController extends Controller
     public function logout(Request $r) {
         $token=$r->bearerToken()??'';
         if(preg_match('/^[a-f0-9]{64}$/D',$token)){
-            DB::table('customer_sessions')->where('token_hash',hash('sha256',$token))->delete();
+            DB::transaction(function()use($token){
+                $hash=hash('sha256',$token);
+                DB::table('customer_sessions')->where('token_hash',$hash)->delete();
+                DB::table('customer_push_subscriptions')->where('session_hash',$hash)->delete();
+            },3);
             Cache::forget($this->sessionKey($token));
         }
         return response()->json(['ok'=>true],200,['Cache-Control'=>'no-store']);
@@ -114,15 +118,19 @@ class CustomerController extends Controller
         $email=$this->identity($r);
         // Exact identity check as well as indexed SQL lookup (collations may compare different strings equally).
         $orders=DB::table('orders')->join('events','events.id','=','orders.event_id')->where('orders.email',$email)
-            ->select('orders.id','orders.email','orders.quantity','orders.unit_price_cents','orders.status','orders.promo_code','orders.original_unit_price_cents','orders.ticket_category','orders.created_at','orders.cancel_hours','orders.allow_partial_refunds','orders.cancelled_quantity','orders.refunded_cents','orders.refund_pending_cents','orders.refund_pending_count','orders.seat_labels','orders.seat_hold_expires_at',
+            ->select('orders.id','orders.email','orders.quantity','orders.unit_price_cents','orders.status','orders.promo_code','orders.original_unit_price_cents','orders.ticket_category','orders.created_at','orders.cancel_hours','orders.allow_partial_refunds','orders.cancel_fee_type','orders.cancel_fee_value','orders.cancelled_quantity','orders.refunded_cents','orders.refund_pending_cents','orders.refund_pending_count','orders.seat_labels','orders.seat_hold_expires_at',
                 'events.title','events.date','events.city','events.venue','events.image','events.status as event_status','events.cancel_hours as event_cancel_hours','events.allow_partial_refunds as event_partial','events.ticket_details')
             ->orderByDesc('orders.created_at')->get()->filter(fn($o)=>hash_equals($email,strtolower($o->email)))->values();
-        $ticketGroups=collect();
+        $ticketGroups=collect();$refundGroups=collect();
+        foreach(array_chunk($orders->pluck('id')->all(),500) as $ids){
+            $group=DB::table('ticket_refunds')->whereIn('order_id',$ids)->orderByDesc('created_at')->get()->groupBy('order_id');
+            foreach($group as $id=>$refunds)$refundGroups->put($id,$refunds);
+        }
         foreach(array_chunk($orders->where('status','paid')->pluck('id')->all(),500) as $ids) {
             $group=DB::table('tickets')->whereIn('order_id',$ids)->select('order_id','code','checked_at','refund_id','seat_label')->orderBy('id')->get()->groupBy('order_id');
             foreach($group as $id=>$tickets)$ticketGroups->put($id,$tickets);
         }
-        $records=$orders->map(function($o) use($ticketGroups) {
+        $records=$orders->map(function($o) use($ticketGroups,$refundGroups) {
             $e=(object)['date'=>$o->date,'status'=>$o->event_status,'cancel_hours'=>$o->event_cancel_hours,'allow_partial_refunds'=>$o->event_partial,'ticket_details'=>$o->ticket_details];
             return [
             'id'=>$o->id,'quantity'=>(int)$o->quantity,'amount'=>((int)$o->unit_price_cents*(int)$o->quantity)/100,
@@ -131,6 +139,7 @@ class CustomerController extends Controller
             'status'=>$o->status,'createdAt'=>substr($o->created_at,0,10),'category'=>json_decode($o->ticket_category??'null',true),
             'event'=>['title'=>json_decode($o->title,true),'city'=>json_decode($o->city,true),'venue'=>json_decode($o->venue,true),'date'=>$o->date,'image'=>\App\Services\ImageUploads::display($o->image)??'/images/eventora-fallback.svg','status'=>$o->event_status],
             'canCancel'=>RefundPolicy::customerAllowed($o,$e),'allowPartial'=>RefundPolicy::partial($o,$e),'cancelHours'=>RefundPolicy::hours($o,$e),
+            'refunds'=>($refundGroups->get($o->id)??collect())->map(fn($f)=>['id'=>$f->id,'orderId'=>$f->order_id,'quantity'=>(int)$f->quantity,'amount'=>((int)$f->amount_cents)/100,'feeAmount'=>((int)$f->fee_cents)/100,'status'=>$f->status,'date'=>(string)$f->created_at,'confirmedAt'=>$f->confirmed_at?(string)$f->confirmed_at:null])->values(),
             'tickets'=>($ticketGroups->get($o->id)??collect())->map(fn($t)=>['code'=>$t->code,'used'=>$t->checked_at!==null,'refundId'=>$t->refund_id,'seatLabel'=>$t->seat_label])->values(),
         ]+RefundPolicy::fields($o);
         })->values();

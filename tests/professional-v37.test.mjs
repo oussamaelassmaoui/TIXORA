@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
+import {createElement} from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import ts from 'typescript';
+const require=createRequire(import.meta.url);
+const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
+const mod={exports:{}};
+new Function('require','module','exports',ts.transpile(read('src/components/step-form.tsx'),{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}))(require,mod,mod.exports);
+for(const locale of ['fr','ar']){
+ const html=renderToStaticMarkup(createElement(mod.exports.default,{locale,className:'test-form',steps:[{label:'First',content:createElement('input',{name:'title',required:true,defaultValue:'Event'})},{label:'Second',content:createElement('input',{name:'price',defaultValue:'100'})}],onSubmit(){},submitLabel:'Save'}));
+ assert.match(html,/data-wizard-step="0"/);
+ assert.match(html,/data-wizard-step="1" hidden=""/);
+ assert.match(html,/name="title"/);
+ assert.match(html,/name="price"/);
+ assert.match(html,/aria-current="step"/);
+}
+const privateEvents=read('src/components/admin/private-events.tsx');
+assert.ok(privateEvents.includes('latest.event.unlocked!==d.unlocked'));
+assert.ok(privateEvents.includes('chosenGuests.filter(g=>g.issued)'));
+assert.ok(privateEvents.includes("['queued','sending','sent']"));
+const home=read('src/components/home.tsx');
+assert.ok(home.includes('onSubmit={reserve}'));
+assert.ok(home.includes('bookingLock.current||!canReserve||!seatsReady'));
+assert.ok(!home.includes('Réessayer la même réservation'));
+const dashboard=read('src/components/admin/dashboard.tsx');
+assert.ok(dashboard.includes('setEventEdit(duplicate?null:e)'));
+assert.ok(dashboard.includes('duplicate?"new-"'));
+assert.ok(dashboard.includes('chart[chart.length-1].date'));
+assert.ok(read('src/components/admin/seating-panel.tsx').includes('if(!map||map.locked)return'));
+console.log('V37: FR/AR SSR wizard mounting, selection checks, reservation and seat locking source contracts PASS; interactive browser not covered.');

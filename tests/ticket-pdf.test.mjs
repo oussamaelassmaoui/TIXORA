@@ -1,3 +1,4 @@
+import {loadTicketPdf} from './load-ticket-pdf.mjs';
 import assert from 'node:assert/strict';
 import {cpSync,mkdtempSync,rmSync,readFileSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -9,7 +10,7 @@ import {PNG} from 'pngjs';
 import sharp from 'sharp';
 import ts from 'typescript';
 const mod={exports:{}};
-new Function('module','exports',ts.transpile(readFileSync(new URL('../src/lib/ticket-pdf.ts',import.meta.url),'utf8'),{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}))(mod,mod.exports);
+Object.assign(mod.exports,loadTicketPdf().exports);
 const {validTicketPdf,pdfErrorText,TicketPdfError}=mod.exports;
 const dir=mkdtempSync(join(tmpdir(),'tixora-isolated-pdf-'));
 try{

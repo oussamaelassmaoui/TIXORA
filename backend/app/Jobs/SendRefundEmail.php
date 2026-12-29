@@ -19,8 +19,9 @@ class SendRefundEmail implements ShouldQueue {
    $o=DB::table('orders')->where('id',$f->order_id)->first();if(!$o)return;
    if(config('mail.default')!=='smtp')throw new \RuntimeException('SMTP required');
    $amount=number_format($f->amount_cents/100,2,'.','').' MAD';
+   $fee=number_format($f->fee_cents/100,2,'.','').' MAD';
    $confirmed=$this->phase==='confirmed';
-   $body="TIXORA\nRéférence : ".$o->id."\nBillets annulés : ".$f->quantity."\nMontant : ".$amount."\n".
+   $body="TIXORA\nRéférence : ".$o->id."\nBillets annulés : ".$f->quantity."\nMontant à rembourser : ".$amount."\nFrais d’annulation : ".$fee."\n".
      ($confirmed?"Remboursement confirmé par l'administration.":"Annulation enregistrée. Remboursement en attente de confirmation par l'administration.")."\nLes QR codes annulés ne sont plus valables.\n\nتم إلغاء التذاكر المحددة. ".($confirmed?'تم تأكيد استرجاع المبلغ.':'استرجاع المبلغ قيد الانتظار.');
    $sent=Mail::mailer('smtp')->raw($body,fn($m)=>$m->to($o->email)->subject('TIXORA | '.($confirmed?'Remboursement confirmé':'Annulation enregistrée')));
    if($sent===null)throw new \RuntimeException('SMTP send not confirmed');

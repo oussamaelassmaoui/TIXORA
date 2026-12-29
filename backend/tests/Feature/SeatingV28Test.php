@@ -73,4 +73,33 @@ class SeatingV28Test extends TestCase {
   $this->artisan('tixora:expire-seats')->assertSuccessful();
   $this->assertDatabaseHas('orders',['id'=>$hold,'status'=>'cancelled']);
  }
+ public function test_studio_zone_geometry_and_locked_plan(): void {
+  $this->withoutMiddleware(\Illuminate\Routing\Middleware\ThrottleRequests::class);
+  $owner=$this->user('organizer');$other=$this->user('organizer');$eid=$this->event($owner,true);
+  $url='/api/admin/events/'.$eid.'/seating';
+  $layout=[
+   ['categoryId'=>'standard','capacity'=>3,'rowSize'=>2,'aisleAfter'=>1,'color'=>'violet'],
+   ['categoryId'=>'vip','capacity'=>3,'rowSize'=>3,'aisleAfter'=>1,'color'=>'gold'],
+  ];
+  $body=['mode'=>'choice','rowSize'=>2,'holdMinutes'=>15,'layout'=>$layout];
+  $this->putJson($url,$body,$this->auth($other))->assertNotFound();
+  $this->putJson($url,$body,$this->auth($owner))->assertOk();
+  $seats=$this->map($eid);
+  $this->assertCount(6,$seats);
+  $this->assertSame('standard',$seats[0]['categoryId']);
+  $this->assertSame('Z1-R2-S1',$seats[2]['label']);
+  $this->assertSame('Z2-R1-S3',$seats[5]['label']);
+  $this->getJson('/api/events/'.$eid.'/seats')->assertOk()->assertJsonPath('layout.0.aisleAfter',1)->assertJsonPath('layout.1.color','gold');
+  $invalid=$body;$invalid['layout'][0]['capacity']=4;
+  $this->putJson($url,$invalid,$this->auth($owner))->assertConflict();
+  $invalid=$body;$invalid['layout'][0]['aisleAfter']=2;
+  $this->putJson($url,$invalid,$this->auth($owner))->assertUnprocessable();
+  $invalid=$body;$invalid['layout'][1]['categoryId']='standard';
+  $this->putJson($url,$invalid,$this->auth($owner))->assertUnprocessable();
+  $this->assertSame($seats,$this->map($eid));
+  $this->reserve($eid,['categoryId'=>'standard','seatIds'=>[$seats[0]['id']]])->assertCreated();
+  $this->putJson($url,$body,$this->auth($owner))->assertConflict();
+  $this->assertSame($seats[0]['id'],$this->map($eid)[0]['id']);
+  $this->assertSame('reserved',$this->map($eid)[0]['state']);
+ }
 }

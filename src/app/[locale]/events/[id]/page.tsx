@@ -1,5 +1,9 @@
 import type {Metadata} from 'next';
 import Link from 'next/link';
+import Image from 'next/image';
+import EventDetailActions from '@/components/event-detail-actions';
+import EventCalendar from '@/components/event-calendar';
+import {cancellationText,cancellationFeeText} from '@/lib/refunds';
 import OrganizerLink from '@/components/organizer-identity';
 import BrandLogo from '@/components/brand-logo';
 import {notFound} from 'next/navigation';
@@ -36,19 +40,26 @@ export default async function EventPage({params,searchParams}:Props){
   <header className="seo-event-nav"><Link href={'/'+locale} aria-label="TIXORA"><BrandLogo/></Link><Link href={'/'+locale+'#events'} className="seo-back"><ArrowLeft size={18}/>{tr('Tous les événements','جميع الفعاليات')}</Link></header>
   {!event?<section className="seo-content"><h1>{tr('Événement momentanément indisponible','الفعالية غير متاحة مؤقتًا')}</h1><p>{tr('Réessayez dans quelques instants.','حاول مرة أخرى بعد قليل.')}</p><Link href={booking} className="btn">{tr('Retour à la billetterie','العودة إلى التذاكر')}</Link></section>:<>
    {origin&&<script type="application/ld+json" dangerouslySetInnerHTML={{__html:serializeJsonLd(eventStructuredData(event,locale,origin))}}/>}
-   <article className="seo-event-card">
-    <img className="seo-event-cover" src={event.image} alt={event.title[locale]}/>
-    <div className="seo-content">
+   <article className="seo-event-card premium-detail">
+    <div className="seo-detail-hero"><div className="seo-detail-image"><Image src={event.image} alt="" fill sizes="(max-width:760px) 100vw, 55vw" className="cover"/></div><div className="seo-detail-title">
      {event.category?.[locale]&&<p className="seo-category">{event.category[locale]}</p>}
-     <h1>{event.title[locale]}</h1>{event.organizerProfile&&<OrganizerLink profile={event.organizerProfile} locale={locale}/>}
+     <h1>{event.title[locale]}</h1>
      <div className="seo-facts"><span><CalendarDays size={20}/>{formatDate(event.date,locale)}</span>{event.time&&<span><Clock size={20}/><bdi>{event.time}</bdi></span>}<span><MapPin size={20}/>{[event.venue[locale],event.city[locale],event.address].filter(Boolean).join(' · ')}</span></div>
-     {event.description[locale]&&<p className="seo-description">{event.description[locale]}</p>}
-     <div className="seo-booking">
-      <div><small>{tr('À partir de','ابتداءً من')}</small><strong><bdi>{money(event.price)}</bdi></strong><span className={event.remaining===0?'seo-sold':'seo-stock'}>{event.remaining===0?tr('Complet','نفدت التذاكر'):tr(event.remaining+' places restantes',event.remaining+' مقاعد متبقية')}</span></div>
-      {event.remaining>0?<Link href={booking} className="btn"><Ticket size={20}/>{tr('Réserver mon billet','احجز تذكرتك')}</Link>:<Link href={booking} className="btn">{tr('Voir les détails','عرض التفاصيل')}</Link>}
-     </div>
-     {event.rates.length>0&&<ul className="seo-rates">{event.rates.map((r,i)=><li key={i}><span>{r.name[locale]}</span><bdi>{money(r.price)}</bdi><small>{r.remaining===0?tr('Complet','نفدت التذاكر'):tr('Disponible','متاح')}</small></li>)}</ul>}
-    </div>
+     <span className={event.remaining===0?'seo-sold':'seo-stock'}>{event.remaining===0?tr('Complet','نفدت التذاكر'):tr(event.remaining+' places restantes',event.remaining+' مقاعد متبقية')}</span>
+     <EventDetailActions id={id} title={event.title[locale]} description={event.description[locale]} locale={locale} language={typeof lang==='string'?lang:locale}/>
+    </div></div>
+    <div className="seo-detail-layout"><div className="seo-detail-main">
+     {event.description[locale]&&<section className="seo-detail-panel"><h2>{tr('À propos de l’événement','حول الفعالية')}</h2><p className="seo-description">{event.description[locale]}</p></section>}
+     <section className="seo-detail-panel"><h2>{tr('Date et lieu','التاريخ والمكان')}</h2><div className="seo-facts"><span><CalendarDays size={18}/>{formatDate(event.date,locale)}{event.time?' · '+event.time:''}</span><span><MapPin size={18}/>{[event.venue[locale],event.city[locale],event.address].filter(Boolean).join(' · ')}</span></div><EventCalendar locale={locale} event={{id,title:event.title[locale],date:event.date,time:event.time,location:[event.venue[locale],event.city[locale],event.address].filter(Boolean).join(' · ')}}/></section>
+     {event.organizerProfile&&<section className="seo-detail-panel"><h2>{tr('Organisé par','المنظم')}</h2><OrganizerLink profile={event.organizerProfile} locale={locale}/></section>}
+
+     <section className="seo-detail-panel"><h2>{tr('Conditions d’annulation','شروط الإلغاء')}</h2>{event.cancelHours!==undefined?<p>{cancellationText(event.cancelHours,event.allowPartial??false,locale)}{event.cancelHours>=0&&event.cancelFeeValue!==undefined&&<> {cancellationFeeText({cancelFeeType:event.cancelFeeType,cancelFeeValue:event.cancelFeeValue},locale)}</>}</p>:<p>{tr('Les conditions applicables sont présentées avant la confirmation de réservation.','تظهر الشروط قبل تأكيد الحجز.')}</p>}</section>
+    </div><aside className="seo-detail-panel seo-reserve-panel"><h2>{tr('Réservez votre place','احجز مكانك')}</h2>
+      <div className="seo-booking"><div><small>{tr('À partir de','ابتداءً من')}</small><strong><bdi>{money(event.price)}</bdi></strong></div></div>
+      {event.rates.length>0&&<ul className="seo-rates">{event.rates.map((r,i)=><li key={i}><span>{r.name[locale]}</span><bdi>{money(r.price)}</bdi><small>{r.remaining===0?tr('Complet','نفدت التذاكر'):tr('Disponible','متاح')}</small></li>)}</ul>}
+      <Link href={booking} className="btn"><Ticket size={20}/>{event.remaining>0?tr('Réserver mon billet','احجز تذكرتك'):tr('Voir les détails','عرض التفاصيل')}</Link>
+      <small>{tr('Paiement en espèces à confirmer.','الأداء نقداً مع التأكيد.')}</small>
+    </aside></div>
    </article>
    <footer className="seo-footer">TIXORA · <Link href={'/'+(ar?'fr':'ar')+'/events/'+encodeURIComponent(id)} hrefLang={ar?'fr':'ar'}>{ar?'Français':'العربية'}</Link></footer>
   </>}

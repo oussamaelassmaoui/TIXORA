@@ -48,3 +48,21 @@ self.addEventListener('fetch', event => {
     event.respondWith(fetch(request).catch(async () => (await (await caches.open(CACHE_NAME)).match(ICON)) || Response.error()));
   }
 });
+
+// V41: intentionally generic. No order ID, customer identity or ticket data on the lock screen.
+self.addEventListener('push', event => {
+  event.waitUntil(self.registration.showNotification('TIXORA', {
+    body: 'Nouvelle activité. Ouvrez votre compte. | نشاط جديد، افتح حسابك.',
+    icon: ICON, tag: 'tixora-activity', data: { path: '/fr/account#activite' },
+  }));
+});
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({type:'window',includeUncontrolled:true});
+    const account = windows.find(client => {const u=new URL(client.url);return u.origin===self.location.origin&&/^\/(fr|ar)\/account\/?$/.test(u.pathname);});
+    if(account){const u=new URL(account.url);u.hash='activite';await account.navigate(u.href);return account.focus();}
+    const arabic = windows.some(client => {const u=new URL(client.url);return u.origin===self.location.origin&&/^\/ar(?:\/|$)/.test(u.pathname);});
+    return self.clients.openWindow((arabic?'/ar':'/fr')+'/account#activite');
+  })());
+});

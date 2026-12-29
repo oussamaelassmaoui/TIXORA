@@ -14,7 +14,7 @@ PROF={"slug":"test-organisateur","name":WORD[:100],"logo":None,"verified":True,"
 CAT={"id":"music","fr":"Musique "+WORD[:60],"ar":"موسيقى","icon":"music","color":"purple","active":True,"position":1}
 EV={"id":ID,"title":LOC,"description":LOC,"city":LOC,"venue":LOC,"date":"2027-01-02","image":"/images/music.jpg","price":100000,"capacity":1000,"remaining":990,"status":"published","category":"music","category_label":{"fr":"Concert","ar":"حفلة"},"organizerProfile":PROF,"organizer_name":WORD,"organizer_id":2,"is_featured":True,"ticket_categories":[{"id":"std","fr":WORD[:80],"ar":"عادي","price":100000,"remaining":990,"capacity":1000}],"category_mode":"independent","seating_mode":"choice"}
 ORDER={"id":ID,"eventId":ID,"customer":WORD,"email":WORD+"@example.invalid","quantity":1,"unitPrice":100000,"method":"cash","status":"paid","date":"2026-12-29","paidDate":"2026-12-29","ticketEmailStatus":"sent"}
-DATA={"eventCategories":[CAT],"events":[EV],"orders":[ORDER],"checked":[],"staff":[{"id":"2","name":WORD,"email":WORD+"@example.invalid","role":"scanner","active":True,"accountReady":True}],"ticketRecords":[{"code":WORD,"orderId":ID,"used":False}],"today":"2026-12-29","refunds":[],"promos":[]}
+DATA={"eventCategories":[CAT],"events":[EV],"orders":[ORDER],"checked":[],"staff":[{"id":"2","name":WORD,"email":WORD+"@example.invalid","role":"scanner","active":True,"accountReady":True}],"ticketRecords":[{"id":1,"createdAt":"2026-12-28T10:00:00Z","code":"A"*48,"orderId":ID,"used":True,"checkedAt":"2026-12-29T10:00:00Z"},{"id":2,"createdAt":"2026-12-29T11:00:00Z","code":"B"*48,"orderId":ID,"used":False}],"today":"2026-12-29","refunds":[],"promos":[]}
 PE={"id":ID,"title":LONG,"client":WORD,"client_email":WORD+"@example.invalid","client_phone":"","category":LONG,"date":"2026-12-29","time":"20:00","venue":LONG,"capacity":50,"price_cents":10000000,"release_percent":55,"status":"draft","phase":"in_progress","today":"2026-12-29","design":{"theme":"modern","accent":"#a78bfa","message":LONG,"format":"a5","orientation":"portrait","locale":"fr","show_table":True,"show_places":True,"show_brand":True},"background":False,"paid_cents":6000000,"unlocked":True,"guest_count":1,"places":2,"entered":0,"issued":1}
 G={"id":ID,"name":WORD,"email":WORD+"@example.invalid","phone":"","category":LONG,"table_name":WORD[:40],"places":2,"issued":1,"entered":0,"revoked_at":None,"email_status":"sent"}
 PAY={"id":ID,"amount_cents":6000000,"method":"cash","reference":WORD,"created_at":"2026-12-29 12:00","voided_at":None,"void_reason":None}
@@ -101,6 +101,14 @@ try:
                     elif "salle" in name.lower() or "المقاعد" in name: check(name,".a-seating")
                     elif "organisateurs" in name.lower() or "المنظمين" in name: check(name,".org-editor")
                     else: check(name)
+                    if pg.locator(".a-table--tickets").count():
+                        assert pg.locator(".a-table--tickets tbody .a-ticket-code").first.inner_text()=="B"*48
+                    for table in pg.locator(".a-table").all():
+                        violations=table.evaluate("""table => [...table.querySelectorAll('.a-status,.a-method,.a-small-action,.a-nowrap')].filter(el => {
+                          const style=getComputedStyle(el);
+                          return style.whiteSpace!=='nowrap' || el.scrollWidth>el.clientWidth+2;
+                        }).map(el=>el.innerText)""")
+                        if violations: failures.append((locale,width,name,"broken compact labels",violations))
             go("/pro/"+locale); check("pro overview",".a-content")
             role="scanner"; go("/pro/"+locale); check("controller",".a-controller-history")
             ctx.close()

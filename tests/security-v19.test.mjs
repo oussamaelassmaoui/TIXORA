@@ -1,3 +1,4 @@
+import {loadTicketPdf} from './load-ticket-pdf.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync,mkdtempSync,writeFileSync,chmodSync,readdirSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -49,7 +50,7 @@ if(process.platform!=='win32'){
 const require=createRequire(import.meta.url);
 const {NextRequest}=require('next/server');
 const proxyModule={exports:{}};
-const pdfMod={exports:{}};new Function('module','exports',ts.transpile(read('../src/lib/ticket-pdf.ts'),{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}))(pdfMod,pdfMod.exports);
+const pdfMod=loadTicketPdf();
 new Function('require','module','exports',ts.transpile(proxy,{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}))(key=>key==='@/lib/ticket-pdf'?pdfMod.exports:require(key),proxyModule,proxyModule.exports);
 const originalFetch=globalThis.fetch;
 const beforeOrigin=process.env.EVENTORA_PUBLIC_ORIGIN;
@@ -79,19 +80,56 @@ function visit(node){
 visit(ast);assert.equal(bookingFns.length,2);
 const bookingFixture=ts.transpile(bookingFns.join('\n'),{target:ts.ScriptTarget.ES2022});
 const buildBooking=new Function(`
- const bookingLock={current:false}, selected={id:'event-1'}, canReserve=true,seatsReady=true,promoBusy=false,promoCode='',appliedQuote=null,quantity='1',locale='fr',selectedCategory='';
- let busy=false,message='',booking=null,refreshes=0,requests=[];
+ const bookingAttempts={current:new Map()}, bookingLock={current:false}, selected={id:'event-1'}, canReserve=true,seatsReady=true,promoBusy=false,promoCode='',appliedQuote=null,quantity='1',locale='fr',selectedCategory='';
+ let busy=false,message='',booking=null,refreshes=0,requests=[],email='test@example.test',failureStatus=503;
  const setBookingBusy=v=>busy=v,setBookingError=v=>message=v,setBooking=v=>booking=v,setFresh=()=>{},load=()=>{refreshes++;};
  const normalizePromo=()=>'',resetPromo=()=>{},setPromoError=()=>{},tr=(fr)=>fr;
- const api=async (endpoint,method,payload)=>{requests.push(payload);if(requests.length===1)throw Object.assign(new Error('Unavailable'),{status:503});return {reference:'ok',amount:100};};
- const FormData=class {get(key){return {customer:'Test',email:'test@example.test'}[key];}};
+ const api=async (endpoint,method,payload)=>{requests.push(payload);if(failureStatus)throw Object.assign(new Error('Unavailable'),{status:failureStatus,retryAfter:12});return {reference:'ok',amount:100};};
+ const FormData=class {get(key){return {customer:'Test',email}[key];}};
  ${bookingFixture}
- return { reserve, state:()=>({busy,message,booking,refreshes,requests,locked:bookingLock.current}) };
+ return { reserve, setFailure:s=>failureStatus=s,setEmail:s=>email=s, state:()=>({busy,message,booking,refreshes,requests,locked:bookingLock.current}) };
 `);
 const fixture=buildBooking();
 const submit={preventDefault(){},currentTarget:{}};
 await Promise.all([fixture.reserve(submit),fixture.reserve(submit)]);
 assert.equal(fixture.state().requests.length,1);assert.equal(fixture.state().busy,false);assert.equal(fixture.state().locked,false);assert.match(fixture.state().message,/Consultez Mes billets/);
+fixture.setFailure(429);
 await fixture.reserve(submit);
-assert.equal(fixture.state().requests.length,2);assert.notEqual(fixture.state().requests[0].requestId,fixture.state().requests[1].requestId);assert.equal(fixture.state().booking.reference,'ok');assert.equal(fixture.state().locked,false);
-console.log('V20.2 booking: concurrent submit blocked, failed request released, subsequent new booking accepted — PASS (mock API)');
+assert.equal(fixture.state().requests.length,2);
+assert.equal(fixture.state().requests[0].requestId,fixture.state().requests[1].requestId);
+assert.match(fixture.state().message,/12 s/);
+fixture.setFailure(0);
+await fixture.reserve(submit);
+assert.equal(fixture.state().requests[2].requestId,fixture.state().requests[0].requestId);
+assert.equal(fixture.state().booking.reference,'ok');assert.equal(fixture.state().locked,false);
+await fixture.reserve(submit);
+assert.notEqual(fixture.state().requests[3].requestId,fixture.state().requests[2].requestId);
+fixture.setFailure(503);
+await fixture.reserve(submit);fixture.setEmail('different@example.test');
+await fixture.reserve(submit);assert.notEqual(fixture.state().requests[4].requestId,fixture.state().requests[5].requestId);
+fixture.setEmail('test@example.test');await fixture.reserve(submit);
+assert.equal(fixture.state().requests[4].requestId,fixture.state().requests[6].requestId);
+console.log('V37.1: concurrent submit blocked, 503/429 replay uses same key, new details or confirmed order use new key — PASS (mock API)');
+
+// Reservation-only diagnostics: no real network, no customer data in error response.
+process.env.EVENTORA_PUBLIC_ORIGIN='https://example.test';
+const context={params:Promise.resolve({path:['orders']})};
+const requestId='a'.repeat(64);
+const request=()=>new NextRequest('https://example.test/api/orders',{method:'POST',headers:{host:'example.test',origin:'https://example.test','content-type':'application/json'},body:JSON.stringify({requestId})});
+const originalWarn=console.warn;const originalTimeout=AbortSignal.timeout;let timeout=0,diagnostics=[];
+try{
+ console.warn=(...args)=>diagnostics.push(args);
+ AbortSignal.timeout=ms=>{timeout=ms;return originalTimeout(ms);};
+ globalThis.fetch=async (_url,init)=>{assert.equal(JSON.parse(init.body).requestId,requestId);return Response.json({reference:'test-id',amount:100,status:'pending'},{status:201});};
+ let res=await proxyModule.exports.POST(request(),context);assert.equal(res.status,201);assert.equal(timeout,30000);assert.equal((await res.json()).reference,'test-id');
+ globalThis.fetch=async()=>new Response('<html>limit</html>',{status:429,headers:{'Retry-After':'17'}});
+ res=await proxyModule.exports.POST(request(),context);assert.equal(res.status,429);assert.equal(res.headers.get('Retry-After'),'17');assert.equal((await res.json()).message,'RESERVATION_RATE_LIMIT');
+ globalThis.fetch=async()=>{throw new DOMException('Timeout','TimeoutError');};
+ res=await proxyModule.exports.POST(request(),context);assert.equal(res.status,504);assert.match((await res.json()).reference,/^[a-f0-9]{32}$/);
+ globalThis.fetch=async()=>Response.json({message:'secret db error'},{status:500});
+ res=await proxyModule.exports.POST(request(),context);assert.equal(res.status,500);assert.equal((await res.json()).message,'RESERVATION_UPSTREAM_ERROR');
+ globalThis.fetch=async()=>Response.json({wrong:true});
+ res=await proxyModule.exports.POST(request(),context);assert.equal(res.status,502);
+ assert.ok(!JSON.stringify(diagnostics).includes(requestId));assert.ok(!JSON.stringify(diagnostics).includes('secret db error'));
+}finally{globalThis.fetch=originalFetch;console.warn=originalWarn;AbortSignal.timeout=originalTimeout;if(beforeOrigin===undefined)delete process.env.EVENTORA_PUBLIC_ORIGIN;else process.env.EVENTORA_PUBLIC_ORIGIN=beforeOrigin;}
+console.log('V37.1 reservation proxy: 30s, same key, 429 Retry-After, timeout, sanitized 500, malformed success — PASS');

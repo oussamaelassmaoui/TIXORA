@@ -12,7 +12,7 @@ export interface EventRecord {
   is_featured?:boolean;
   // Optional legacy V22 API fields. Absence must never enable registration.
   waitlist_enabled?:boolean;waitlist_minutes?:number;
-  cancel_hours?:number;allow_partial_refunds?:boolean;
+  cancel_hours?:number;allow_partial_refunds?:boolean;cancel_fee_type?:'percent'|'fixed';cancel_fee_value?:number;
   city: Localized; venue: Localized; date: string; price: number; image: string;
 }
 export type PublicEvent = EventRecord & {capacity:number;remaining:number};

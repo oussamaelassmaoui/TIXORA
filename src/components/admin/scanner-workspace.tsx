@@ -14,6 +14,8 @@ export default function ScannerWorkspace({locale,user,history,mutate,logout,refr
  const ar=locale==='ar', t=copy[locale];
  const [code,setCode]=useState(''),[camera,setCamera]=useState(false),[error,setError]=useState('');
  const [result,setResult]=useState<{result:'valid'|'used'|'invalid';customer?:string;checkedAt?:string;seatLabel?:string|null}|null>(null);
+ const [historyQuery,setHistoryQuery]=useState('');
+ const matches=history.filter(h=>[h.customer,h.event?.[locale],h.operator].join(' ').toLowerCase().includes(historyQuery.toLowerCase()));
  const lock=useRef(false);
  const dateTime=(s:string)=>new Intl.DateTimeFormat(ar?'ar-MA':'fr-MA',{dateStyle:'short',timeStyle:'short',timeZone:'Africa/Casablanca'}).format(new Date(s));
  async function scan(value:string){
@@ -36,6 +38,6 @@ export default function ScannerWorkspace({locale,user,history,mutate,logout,refr
  {error&&<p className="a-form-error" role="alert">{error}</p>}
  {result&&<div className={'a-scan-result '+result.result} role="status">{result.result==='valid'?<Check size={24}/>:<CircleAlert size={24}/>}<div><strong>{t[result.result]}</strong>{result.seatLabel&&<p>{ar?'المقعد':'Place'}: <bdi>{result.seatLabel}</bdi></p>}{result.customer&&<p>{result.customer}{result.checkedAt?' · '+dateTime(result.checkedAt):''}</p>}</div></div>}
  </section><section className="a-panel a-data-panel"><div className="a-panel-head"><div><h2>{t.checkinHistory}</h2><p>{ar?'آخر 100 عملية دخول اليوم':'100 dernières entrées du jour'}</p></div></div>
- <div className="a-controller-history">{history.length?history.map(h=><article key={h.id}><span className="a-metric-icon green"><Check size={18}/></span><div><strong>{h.customer}</strong><small>{h.event?.[locale]} · {h.operator??'—'}</small></div><time>{dateTime(h.checkedAt)}</time></article>):<p className="a-empty">{t.empty}</p>}</div>
+ <div className="a-form-grid"><label>{ar?"بحث في سجل الدخول":"Rechercher dans les entrées"}<input value={historyQuery} onChange={e=>setHistoryQuery(e.target.value)}/></label></div><p>{matches.length} / {history.length} {ar?"دخول معروض":"entrées affichées"}</p><div className="a-controller-history">{matches.length?matches.map(h=><article key={h.id}><span className="a-metric-icon green"><Check size={18}/></span><div><strong>{h.customer}</strong><small>{h.event?.[locale]} · {h.operator??'—'}</small></div><time>{dateTime(h.checkedAt)}</time></article>):<p className="a-empty">{t.empty}</p>}</div>
  </section><PrivateScanner locale={locale}/></main></div>;
 }

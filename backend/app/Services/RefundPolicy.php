@@ -4,6 +4,15 @@ use Illuminate\Support\Carbon;
 
 class RefundPolicy
 {
+ // Order snapshot only: legacy orders have zero fees, never inherit a new event policy.
+ public static function feeType(object $order): string {return ($order->cancel_fee_type??'percent')==='fixed'?'fixed':'percent';}
+ public static function feeValue(object $order): int {return max(0,min(self::feeType($order)==='fixed'?100000000:10000,(int)($order->cancel_fee_value??0)));}
+ public static function feeQuote(object $order,int $count,bool $full=false): array {
+  $unit=(int)$order->unit_price_cents;
+  $value=self::feeValue($order);
+  $fee=$full?0:min($unit,self::feeType($order)==='fixed'?$value:intdiv($unit*$value+5000,10000));
+  return ['gross'=>$unit*$count,'fee'=>$fee*$count,'amount'=>($unit-$fee)*$count];
+ }
  public static function hours(object $order,object $event): int {return (int)($order->cancel_hours??$event->cancel_hours??48);}
  public static function partial(object $order,object $event): bool {return (bool)($order->allow_partial_refunds??$event->allow_partial_refunds??true);}
  public static function start(object $event): Carbon {
@@ -21,7 +30,7 @@ class RefundPolicy
  }
  public static function fields(object $o): array {
   $cancelled=(int)($o->cancelled_quantity??0);$pending=(int)($o->refund_pending_count??0);
-  return ['activeQuantity'=>$o->status==='cancelled'?0:max(0,(int)$o->quantity-$cancelled),
+  return ['cancelFeeType'=>self::feeType($o),'cancelFeeValue'=>self::feeValue($o),'activeQuantity'=>$o->status==='cancelled'?0:max(0,(int)$o->quantity-$cancelled),
    'cancelledQuantity'=>$cancelled,'refundedAmount'=>((int)($o->refunded_cents??0))/100,'refundPendingAmount'=>((int)($o->refund_pending_cents??0))/100,
    'refundStatus'=>$cancelled===0?null:($cancelled===(int)$o->quantity?($pending?'refund_pending':'refunded'):($pending?'partial_pending':'partial_refunded'))];
  }

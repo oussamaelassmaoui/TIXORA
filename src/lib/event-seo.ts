@@ -3,7 +3,7 @@ import {isEventId} from './event-favorites';
 import {eventStart} from './event-calendar';
 import {formatDate,parseOrganizerIdentity,organizerImage,type OrganizerIdentity,type Locale,type Localized} from './events';
 
-export type SeoEvent={id:string;organizerProfile?:OrganizerIdentity|null;title:Localized;description:Localized;city:Localized;venue:Localized;date:string;time?:string;address?:string;image:string;price:number;remaining:number;category?:Localized;rates:{name:Localized;price:number;remaining:number}[]};
+export type SeoEvent={id:string;organizerProfile?:OrganizerIdentity|null;title:Localized;description:Localized;city:Localized;venue:Localized;date:string;time?:string;address?:string;image:string;cancelHours?:number;allowPartial?:boolean;cancelFeeType?:'percent'|'fixed';cancelFeeValue?:number;price:number;remaining:number;category?:Localized;rates:{name:Localized;price:number;remaining:number}[]};
 export function siteOrigin(value=process.env.TIXORA_SITE_URL||process.env.EVENTORA_PUBLIC_ORIGIN):string|null{
  if(!value)return null;
  try{const u=new URL(value);return /^(http|https):$/.test(u.protocol)&&!u.username&&!u.password&&u.pathname==='/'&&!u.search&&!u.hash?u.origin:null;}catch{return null;}
@@ -37,7 +37,7 @@ export function parsePublicEvents(data:unknown):SeoEvent[]{
    const remaining=raw.category_mode==='independent'?(stock(c.remaining)?Math.min(c.remaining,raw.remaining):null):raw.remaining;
    return remaining===null?[]:[{name:localized(c),price:c.price,remaining}];
   });
-  return [{id:raw.id,organizerProfile:parseOrganizerIdentity(raw.organizerProfile),title,description:localized(raw.description),city:localized(raw.city),venue:localized(raw.venue),date,time:string(raw.ticket_details?.time)||undefined,address:string(raw.ticket_details?.address)||undefined,image:safeImage(raw.image),price:rates.length?Math.min(...rates.map(r=>r.price)):raw.price,remaining:raw.remaining,category:localized(raw.category_label),rates}];
+  return [{id:raw.id,organizerProfile:parseOrganizerIdentity(raw.organizerProfile),title,description:localized(raw.description),city:localized(raw.city),venue:localized(raw.venue),date,time:string(raw.ticket_details?.time)||undefined,address:string(raw.ticket_details?.address)||undefined,image:safeImage(raw.image),cancelHours:typeof raw.cancel_hours==='number'&&Number.isInteger(raw.cancel_hours)?raw.cancel_hours:undefined,allowPartial:typeof raw.allow_partial_refunds==='boolean'?raw.allow_partial_refunds:undefined,cancelFeeType:raw.cancel_fee_type==='fixed'||raw.cancel_fee_type==='percent'?raw.cancel_fee_type:undefined,cancelFeeValue:stock(raw.cancel_fee_value)?raw.cancel_fee_value:undefined,price:rates.length?Math.min(...rates.map(r=>r.price)):raw.price,remaining:raw.remaining,category:localized(raw.category_label),rates}];
  });
 }
 const homeCopy={fr:{title:'TIXORA — Billetterie officielle',description:'Découvrez les événements et réservez vos billets sur TIXORA.'},ar:{title:'تيكسورا — التذاكر الرسمية',description:'اكتشف الفعاليات واحجز تذاكرك عبر تيكسورا.'}};

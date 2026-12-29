@@ -1,71 +1,119 @@
 'use client';
-import {useEffect,useState,useRef,type FormEvent} from 'react';
+import {useEffect,useState,useRef,type FormEvent,type CSSProperties} from 'react';
+import {ArrowDown,ArrowUp,Grid2X2,ZoomIn,ZoomOut,RefreshCw,LockKeyhole} from 'lucide-react';
 import {api} from '@/lib/api';
 import type {AdminEvent} from '@/lib/admin';
 import type {Locale} from '@/lib/events';
-import type {Seat,SeatMap,SeatingMode} from '@/lib/seating';
-import {categorySeats,seatingEvents,seatCounts} from '@/lib/seating';
+import type {Seat,SeatMap,SeatingMode,SeatZone,SeatZoneLayout,SeatZoneColor} from '@/lib/seating';
+import {categorySeats,seatingEvents,seatCounts,studioLayout,studioLayoutValid,previewZoneSeats,moveStudioZone,reorderStudioZone,seatZoneColors} from '@/lib/seating';
 import {SeatGrid} from '@/components/seat-map';
 
+const tr=(locale:Locale,fr:string,ar:string)=>locale==='ar'?ar:fr;
+const colorNames:Record<SeatZoneColor,Record<Locale,string>>={violet:{fr:'Violet',ar:'بنفسجي'},gold:{fr:'Or',ar:'ذهبي'},blue:{fr:'Bleu',ar:'أزرق'},teal:{fr:'Turquoise',ar:'فيروزي'},rose:{fr:'Rose',ar:'وردي'},slate:{fr:'Ardoise',ar:'رمادي'}};
+const money=(v:number,locale:Locale)=>new Intl.NumberFormat(locale==='ar'?'ar-MA':'fr-MA',{style:'currency',currency:'MAD',maximumFractionDigits:2}).format(v);
+const ROWS_PER_PAGE=12;
+
+export function StudioZoneView({zone,layout,seats,locale,preview,disabled,onSeat}:{zone:SeatZone;layout:SeatZoneLayout;seats:Seat[];locale:Locale;preview:boolean;disabled:boolean;onSeat:(s:Seat)=>void}){
+ const l=(fr:string,ar:string)=>tr(locale,fr,ar);
+ const [page,setPage]=useState(0);
+ const rowIds=[...new Set(seats.map(s=>s.row))].sort((a,b)=>a-b);
+ const pages=Math.max(1,Math.ceil(rowIds.length/ROWS_PER_PAGE)),current=Math.min(page,pages-1);
+ const visibleRows=new Set(rowIds.slice(current*ROWS_PER_PAGE,(current+1)*ROWS_PER_PAGE));
+ const visible=seats.filter(s=>visibleRows.has(s.row));
+ const count=seatCounts(seats);
+ return <section className={'studio-zone seat-tone-'+layout.color}>
+  <div className="studio-zone-title"><h3>{zone.name}</h3><strong>{money(zone.price,locale)}</strong><span>{count.total} {l('places','مقاعد')} · {rowIds.length} {l('rangées','صفوف')}</span></div>
+  <SeatGrid seats={visible} layout={layout} locale={locale} admin disabled={disabled} preview={preview} showStage={false} showLegend={false} onSeat={onSeat}/>
+  {pages>1&&<div className="studio-pagination"><button className="a-secondary" type="button" onClick={()=>setPage(current-1)} disabled={current===0}>{l('Précédent','السابق')}</button><span>{l('Rangées','صفوف')} {rowIds[current*ROWS_PER_PAGE]}–{rowIds[Math.min(rowIds.length,(current+1)*ROWS_PER_PAGE)-1]} / {rowIds.length}</span><button className="a-secondary" type="button" onClick={()=>setPage(current+1)} disabled={current>=pages-1}>{l('Suivant','التالي')}</button></div>}
+  {!preview&&<p>{count.available} {l('libres','متاحة')} · {count.reserved} {l('réservées','محجوزة')} · {count.sold} {l('vendues','مباعة')} · {count.blocked} {l('bloquées','محظورة')}</p>}
+ </section>;
+}
 export default function SeatingPanel({events,today,initialId,locale,refresh,onEditEvent}:{events:AdminEvent[];today:string;initialId:string;locale:Locale;refresh:()=>Promise<void>;onEditEvent:(event:AdminEvent)=>void}){
- const ar=locale==='ar',tr=(fr:string,arabic:string)=>ar?arabic:fr;
+ const l=(fr:string,ar:string)=>tr(locale,fr,ar);
  const eligible=seatingEvents(events,today);
  const [chosenId,setId]=useState(initialId),[search,setSearch]=useState('');
  const id=eligible.some(e=>e.id===chosenId)?chosenId:eligible[0]?.id??'';
  const event=eligible.find(e=>e.id===id);
- const [loaded,setLoaded]=useState<{id:string;map:SeatMap}|null>(null),[error,setError]=useState(''),[revision,setRevision]=useState(0),[busy,setBusy]=useState(false);
+ // Stable primitive key: a dashboard refresh should not discard local drafts when zone data did not change.
+ const zoneSnapshot=JSON.stringify(event?.ticket_categories?.length?event.ticket_categories.map(c=>({id:c.id,name:c[locale]||c.fr||c.ar,capacity:c.capacity,price:c.price})):event?[{id:'',name:tr(locale,'Standard (zone unique)','عادي (منطقة واحدة)'),capacity:event.capacity,price:event.price}]:[]);
+ const zones:SeatZone[]=JSON.parse(zoneSnapshot);
+ const [loaded,setLoaded]=useState<{id:string;map:SeatMap}|null>(null),[error,setError]=useState(''),[notice,setNotice]=useState(''),[revision,setRevision]=useState(0),[busy,setBusy]=useState(false);
  const map=loaded?.id===id?loaded.map:null;
- const [mode,setMode]=useState<SeatingMode>('free'),[rowSize,setRowSize]=useState('12'),[hours,setHours]=useState('24'),[zoneChoice,setZoneChoice]=useState<{eventId:string;categoryId:string}|null>(null);
- const lock=useRef(false);
- const zones=event?.ticket_categories?.length?event.ticket_categories.map(c=>({id:c.id,name:c[locale]||c.fr||c.ar,capacity:c.capacity,price:c.price})):event?[{id:'',name:tr('Standard (zone unique)','عادي (منطقة واحدة)'),capacity:event.capacity,price:event.price}]:[];
- const category=zoneChoice?.eventId===id&&zones.some(z=>z.id===zoneChoice.categoryId)?zoneChoice.categoryId:zones[0]?.id??'';
- const visible=seatingEvents(eligible,today,search);
- const listed=visible.some(e=>e.id===id)?visible:event?[event,...visible]:visible;
- const statusLabel=(status:AdminEvent['status'])=>status==='published'?tr('Publié','منشور'):status==='draft'?tr('Brouillon','مسودة'):tr('Archivé','مؤرشف');
+ const [mode,setMode]=useState<SeatingMode>('free'),[hours,setHours]=useState('24'),[layout,setLayout]=useState<SeatZoneLayout[]>([]),[view,setView]=useState<'draft'|'saved'>('draft'),[zoom,setZoom]=useState(40);
+ const [zoneChoice,setZoneChoice]=useState<{eventId:string;categoryId:string}|null>(null);
+ const category=zoneChoice?.eventId===id&&zones.some(z=>z.id===zoneChoice.categoryId)?zoneChoice.categoryId:layout[0]?.categoryId??zones[0]?.id??'';
+ const activeZone=zones.find(z=>z.id===category);
+ const activeLayout=layout.find(z=>(z.categoryId??'')===category);
+ const lock=useRef(false),draggedZone=useRef<string|undefined>(undefined);
+ const visible=seatingEvents(eligible,today,search),listed=visible.some(e=>e.id===id)?visible:event?[event,...visible]:visible;
+ const statusLabel=(status:AdminEvent['status'])=>status==='published'?l('Publié','منشور'):status==='draft'?l('Brouillon','مسودة'):l('Archivé','مؤرشف');
  useEffect(()=>{
   let active=true;if(!id)return;
-  api<SeatMap>('admin/events/'+id+'/seating').then(m=>{if(active){setLoaded({id,map:m});setMode(m.mode);setRowSize(String(m.rowSize));setHours(String(m.holdMinutes/60));setError('');}}).catch(e=>{if(active){setLoaded(null);setError(e.message);}});
+  const currentZones:SeatZone[]=JSON.parse(zoneSnapshot);
+  api<SeatMap>('admin/events/'+id+'/seating').then(m=>{if(active){setLoaded({id,map:m});setMode(m.mode);setHours(String(m.holdMinutes/60));setLayout(studioLayout(currentZones,m));setView(m.mode==='free'&&!m.locked?'draft':'saved');setError('');}}).catch(e=>{if(active){setLoaded(null);setError(e.message);}});
   return()=>{active=false;};
- },[id,revision]);
+ },[id,revision,zoneSnapshot]);
  async function action(path:string,method:string,body:unknown){
-  if(lock.current||!id)return;lock.current=true;setBusy(true);setError('');
-  try{await api('admin/events/'+id+'/seating'+path,method,body);setLoaded(null);setRevision(v=>v+1);await refresh();}catch(e){setError((e as Error).message);}finally{lock.current=false;setBusy(false);}
+  if(lock.current||!id)return;lock.current=true;setBusy(true);setError('');setNotice('');
+  try{await api('admin/events/'+id+'/seating'+path,method,body);setLoaded(null);setRevision(v=>v+1);await refresh();setNotice(path?l('État du siège enregistré.','تم حفظ حالة المقعد.'):l('Plan enregistré.','تم حفظ المخطط.'));}catch(e){setError((e as Error).message);}finally{lock.current=false;setBusy(false);}
  }
- function save(e:FormEvent){e.preventDefault();if(!map||map.locked)return;
-  const minutes=Number(hours)*60,rows=Number(rowSize);
-  if(!Number.isInteger(minutes)||minutes<15||minutes>525600||!Number.isInteger(rows)||rows<1||rows>40)return;
-  if(!window.confirm(tr('Remplacer le plan actuel ? Les blocages manuels seront réinitialisés.','استبدال المخطط الحالي؟ سيتم إعادة ضبط المقاعد المحظورة.')))return;
-  void action('','PUT',{mode,rowSize:rows,holdMinutes:minutes});
+ function save(e:FormEvent){e.preventDefault();if(!map||map.locked)return;if(!event)return;
+  const minutes=mode==='free'?map.holdMinutes:Number(hours)*60;
+  if(!Number.isInteger(minutes)||minutes<15||minutes>525600||(mode!=='free'&&!studioLayoutValid(layout,event.capacity)))return;
+  if(!window.confirm(l('Enregistrer ce plan ? Si un plan existe sans commandes, ses sièges et blocages manuels seront régénérés.','حفظ المخطط؟ إذا وجد مخطط بدون طلبات فسيتم إعادة إنشاء مقاعده وإلغاء الحجب اليدوي.')))return;
+  void action('','PUT',{mode,rowSize:mode==='free'?map.rowSize:layout[0]?.rowSize??map.rowSize,holdMinutes:minutes,...(mode==='free'?{}:{layout})});
  }
  function block(s:Seat){if(s.state==='reserved'||s.state==='sold')return;void action('/block','PATCH',{seatId:s.id,blocked:s.state!=='blocked'});}
- const counts=seatCounts(map?.seats??[]),zoneSeats=categorySeats(map?.seats??[],category),zoneCounts=seatCounts(zoneSeats);
- const categoryReady=!!event&&(!event.ticket_categories?.length||(zones.every(z=>Number.isInteger(z.capacity)&&Number(z.capacity)>0)&&zones.reduce((n,z)=>n+(z.capacity??0),0)===event.capacity));
- const countLine=(c:ReturnType<typeof seatCounts>)=>`${c.available} ${tr('libres','متاحة')} · ${c.reserved} ${tr('réservées','محجوزة')} · ${c.sold} ${tr('vendues','مباعة')} · ${c.blocked} ${tr('bloquées','محظورة')}`;
+ function updateZone(change:Partial<Pick<SeatZoneLayout,'rowSize'|'aisleAfter'|'color'>>){
+  if(!activeLayout||map?.locked)return;
+  setLayout(old=>old.map(z=>{if((z.categoryId??'')!==category)return z;const next={...z,...change};return {...next,aisleAfter:Math.min(next.aisleAfter,Math.max(0,next.rowSize-1))};}));
+ }
+ const categoryReady=Boolean(event&&studioLayoutValid(layout,event.capacity));
+ const savedLayout=map?studioLayout(zones,map):[];
+ const showSaved=Boolean(map&&(map.locked||view==='saved'));
+ const displayedLayout=showSaved?savedLayout:layout;
+ const showPlan=showSaved?map?.mode!=='free':mode!=='free'&&categoryReady;
+ const counts=seatCounts(map?.seats??[]);
  const reload=async()=>{if(lock.current)return;lock.current=true;setBusy(true);setError('');try{await refresh();setLoaded(null);setRevision(v=>v+1);}catch(e){setError((e as Error).message);}finally{lock.current=false;setBusy(false);}};
- return <section className="a-panel a-seating"><h2>{tr('Plan de salle','مخطط القاعة')}</h2>
- <div className="a-seat-event-head"><p>{eligible.length} {tr('événements aujourd’hui et à venir','فعاليات اليوم والقادمة')}</p><button type="button" className="a-secondary" disabled={busy} onClick={()=>void reload()}>{tr('Actualiser les événements','تحديث الفعاليات')}</button></div>
- <label>{tr('Rechercher un événement','البحث عن فعالية')}<input value={search} onChange={e=>setSearch(e.target.value)} placeholder={tr('Nom ou date…','الاسم أو التاريخ…')}/></label>
- <label>{tr('Événement','الفعالية')}<select value={id} disabled={busy||!eligible.length} onChange={e=>{setLoaded(null);setError('');setId(e.target.value);}}>{!eligible.length&&<option value="">{tr('Aucun événement à venir','لا توجد فعاليات قادمة')}</option>}{listed.map(e=><option key={e.id} value={e.id}>{e.title[locale]} · {e.date} · {statusLabel(e.status)}</option>)}</select></label>
- {search.trim()&&!visible.length&&<p role="status">{tr('Aucun résultat pour cette recherche.','لا توجد نتائج للبحث.')}</p>}
- {error&&<p role="alert" className="a-form-error">{error}</p>}
- {id&&!map&&!error&&<p role="status">{tr('Chargement…','جاري التحميل…')}</p>}
+ return <section className="a-panel a-seating studio"><div className="studio-header"><div><h2><Grid2X2 size={20}/>{l('Éditeur de salle','محرر مخطط القاعة')}</h2><p>{l('Plan de salle · zones, rangées et allées','مخطط القاعة · المناطق والصفوف والممرات')}</p></div><button type="button" className="a-secondary" disabled={busy} onClick={()=>void reload()}><RefreshCw size={16}/>{l('Actualiser les événements','تحديث الفعاليات')}</button></div>
+ <div className="a-form-grid studio-event-selector"><label>{l('Rechercher un événement','البحث عن فعالية')}<input value={search} onChange={e=>setSearch(e.target.value)} placeholder={l('Nom ou date…','الاسم أو التاريخ…')}/></label>
+ <label>{l('Événements du jour et à venir','فعاليات اليوم والقادمة')}<select value={id} disabled={busy||!eligible.length} onChange={e=>{setLoaded(null);setError('');setNotice('');setId(e.target.value);}}>{!eligible.length&&<option value="">{l('Aucun événement à venir','لا توجد فعاليات قادمة')}</option>}{listed.map(e=><option key={e.id} value={e.id}>{e.title[locale]} · {e.date} · {statusLabel(e.status)}</option>)}</select></label></div>
+ {search.trim()&&!visible.length&&<p role="status">{l('Aucun résultat pour cette recherche.','لا توجد نتائج للبحث.')}</p>}
+ {error&&<p role="alert" className="a-form-error">{error}</p>}{notice&&<p role="status" className="promo-success">{notice}</p>}
+ {id&&!map&&!error&&<p role="status">{l('Chargement…','جاري التحميل…')}</p>}
  {event&&map&&<>
- <p>{tr('Capacité physique','السعة الإجمالية')}: {event.capacity} · {tr('Plan jusqu’à 5 000 places numérotées.','المخطط يدعم حتى 5000 مقعد مرقم.')}</p>
- <div className="a-seat-zone-summary"><div className="a-seat-event-head"><h3>{tr('Zones / tarifs','المناطق / الأسعار')}</h3>{map.mode==='free'&&!map.locked&&<button type="button" className="a-secondary" onClick={()=>onEditEvent(event)} disabled={busy}>{tr('Modifier les catégories de billets','تعديل أنواع التذاكر')}</button>}</div>
- <div className="a-seat-zone-cards">{zones.map(z=>{const c=seatCounts(categorySeats(map.seats,z.id));return <button type="button" key={z.id} className={'a-seat-zone-card '+(category===z.id?'selected':'')} aria-pressed={category===z.id} disabled={busy} onClick={()=>setZoneChoice({eventId:id,categoryId:z.id})}><strong>{z.name}</strong><span>{z.price} MAD · {z.capacity??tr('Capacité partagée','سعة مشتركة')}{z.capacity!==undefined?' '+tr('places','مقاعد'):''}</span>{map.mode!=='free'&&<small>{c.available} / {c.total} {tr('libres','متاحة')}</small>}</button>;})}</div>
- {map.mode==='free'&&!categoryReady&&<p role="status">{tr('Pour un plan numéroté, activez la capacité indépendante dans les catégories de billets : la somme des capacités doit correspondre à la capacité physique.','للمخطط المرقم فعّل السعة المستقلة لكل نوع تذكرة، ويجب أن يساوي المجموع السعة الإجمالية.')}</p>}
- {map.mode!=='free'&&!map.locked&&<p>{tr('Pour changer la structure des zones, enregistrez d’abord le placement libre (cela supprime le plan actuel), modifiez les catégories, puis générez un nouveau plan.','لتغيير المناطق احفظ أولاً الوضع الحر (يحذف المخطط الحالي)، ثم عدّل الأنواع وأنشئ مخططاً جديداً.')}</p>}
+ <div className="studio-metrics">{[[l('Capacité physique','السعة الإجمالية'),event.capacity],[l('Zones / tarifs','المناطق / الأسعار'),zones.length],[l('Places libres','المقاعد المتاحة'),map.mode==='free'?'—':counts.available],[l('Vendues / réservées','مباعة / محجوزة'),map.mode==='free'?'—':counts.sold+' / '+counts.reserved]].map(([label,value])=><div key={label}><small>{label}</small><strong>{value}</strong></div>)}</div>
+ {map.locked&&<div className="studio-lock"><LockKeyhole size={18}/><p>{map.mode==='free'?l('Placement libre verrouillé : des commandes existent.','مقاعد حرة مثبتة بسبب وجود طلبات.'):l('Structure verrouillée : des commandes existent. Les sièges libres peuvent toujours être bloqués.','المخطط مثبت لوجود طلبات. يمكن حجب المقاعد المتاحة.')}</p></div>}
+ <div className="studio-workspace">
+ <aside className="studio-controls">
+ <div className="studio-zone-heading"><h3>{l('Zones / tarifs','المناطق / الأسعار')}</h3>{!map.locked&&map.mode==='free'&&<button className="a-secondary" type="button" onClick={()=>onEditEvent(event)} disabled={busy}>{l('+ Zone / tarif','+ منطقة / نوع')}</button>}</div>
+ <div className="studio-zone-list">{layout.map((z,i)=>{const item=zones.find(v=>v.id===(z.categoryId??''));if(!item)return null;return <button type="button" key={item.id} className={'studio-zone-choice '+(category===item.id?'selected':'')+' seat-tone-'+z.color} aria-pressed={category===item.id} draggable={!map.locked&&!busy} onDragStart={e=>{if(map.locked||busy){e.preventDefault();return;}draggedZone.current=item.id;e.dataTransfer.setData('text/plain',item.id);e.dataTransfer.effectAllowed='move';}} onDragOver={e=>{if(!map.locked&&draggedZone.current!==undefined){e.preventDefault();e.dataTransfer.dropEffect='move';}}} onDrop={e=>{e.preventDefault();const source=draggedZone.current;draggedZone.current=undefined;if(!map.locked&&!busy&&source!==undefined){setLayout(old=>reorderStudioZone(old,source,item.id));setView('draft');}}} onDragEnd={()=>{draggedZone.current=undefined;}} onClick={()=>setZoneChoice({eventId:id,categoryId:item.id})}><i/><span><strong>{item.name}</strong><small>{money(item.price,locale)} · {item.capacity??l('Capacité partagée','سعة مشتركة')}</small></span><b>{i+1}</b></button>;})}</div>
+ {!map.locked&&layout.length>1&&<p>{l('Glissez les zones pour les réordonner, ou utilisez les flèches.','اسحب المناطق لترتيبها أو استخدم الأسهم.')}</p>}
+ {!map.locked&&<form className="studio-form" onSubmit={save}>
+ <label>{l('Placement','نوع المقاعد')}<select value={mode} onChange={e=>{setMode(e.target.value as SeatingMode);setView('draft');}}><option value="free">{l('Libre','حر')}</option><option value="auto">{l('Numéroté automatique','مرقم تلقائياً')}</option><option value="choice">{l('Numéroté au choix','مرقم بالاختيار')}</option></select></label>
+ {mode!=='free'&&<>
+ {activeLayout&&activeZone&&<><h3>{activeZone.name}</h3>
+ <label>{l('Places par rangée','المقاعد في الصف')}<input type="number" required min="1" max="40" value={activeLayout.rowSize||''} onChange={e=>{updateZone({rowSize:Number(e.target.value)});setView('draft');}}/></label>
+ <label>{l('Allée après le siège','الممر بعد المقعد')}<select value={activeLayout.aisleAfter} onChange={e=>{updateZone({aisleAfter:Number(e.target.value)});setView('draft');}}><option value={0}>{l('Sans allée','بدون ممر')}</option>{Array.from({length:Math.max(0,Math.min(39,activeLayout.rowSize-1))},(_,i)=><option key={i+1} value={i+1}>{i+1}</option>)}</select></label>
+ <label>{l('Couleur de zone','لون المنطقة')}<select value={activeLayout.color} onChange={e=>{updateZone({color:e.target.value as SeatZoneColor});setView('draft');}}>{seatZoneColors.map(c=><option key={c} value={c}>{colorNames[c][locale]}</option>)}</select></label>
+ <div className="studio-order-controls"><button type="button" className="a-secondary" disabled={layout[0]?.categoryId===activeLayout.categoryId} onClick={()=>{setLayout(old=>moveStudioZone(old,activeLayout.categoryId,-1));setView('draft');}}><ArrowUp size={15}/>{l('Vers la scène','نحو المنصة')}</button><button type="button" className="a-secondary" disabled={layout.at(-1)?.categoryId===activeLayout.categoryId} onClick={()=>{setLayout(old=>moveStudioZone(old,activeLayout.categoryId,1));setView('draft');}}><ArrowDown size={15}/>{l('Vers l’entrée','نحو المدخل')}</button></div>
+ <p>{activeLayout.rowSize>0?Math.ceil(activeLayout.capacity/activeLayout.rowSize):'—'} {l('rangées · dernière rangée ajustée','صفوف · الصف الأخير مضبوط')}</p></>}
+ <label>{l('Délai de paiement (heures)','مهلة الأداء بالساعات')}<input type="number" min=".25" max="8760" step=".25" required value={hours} onChange={e=>setHours(e.target.value)}/></label>
+ {!categoryReady&&<p role="alert">{l('Le plan nécessite des capacités indépendantes totalisant la capacité de l’événement (maximum 5 000 places).','يجب أن يكون لكل نوع سعة مستقلة ومجموعها يساوي سعة الفعالية (حتى 5000 مقعد).')}</p>}
+ </>}
+ {map.mode!=='free'&&<p>{l('Pour modifier les capacités ou les tarifs, repassez d’abord en placement libre uniquement si aucune commande n’existe.','لتعديل السعة أو الأنواع اختر الوضع الحر أولاً إذا لم تكن هناك طلبات.')}</p>}
+ <button className="a-primary" type="submit" disabled={busy||(mode!=='free'&&!categoryReady)}>{l('Enregistrer / générer le plan','حفظ / إنشاء المخطط')}</button></form>}
+ </aside>
+ <div className="studio-canvas" style={{'--studio-seat-size':zoom+'px'} as CSSProperties}>
+ <div className="studio-toolbar"><div className="studio-tabs">{!map.locked&&<button type="button" aria-pressed={!showSaved} className={!showSaved?'selected':''} onClick={()=>setView('draft')}>{l('Aperçu du brouillon','معاينة المسودة')}</button>}{(map.mode!=='free'||map.locked)&&<button type="button" aria-pressed={showSaved} className={showSaved?'selected':''} onClick={()=>setView('saved')}>{l('Plan enregistré','المخطط المحفوظ')}</button>}</div><div className="studio-zoom"><button type="button" className="a-icon-button" aria-label={l('Zoom arrière','تصغير')} disabled={zoom<=24} onClick={()=>setZoom(v=>v-8)}><ZoomOut size={17}/></button><span>{Math.round(zoom/40*100)}%</span><button type="button" className="a-icon-button" aria-label={l('Zoom avant','تكبير')} disabled={zoom>=56} onClick={()=>setZoom(v=>v+8)}><ZoomIn size={17}/></button></div></div>
+ {showPlan?<>
+ <div className="studio-stage">{l('SCÈNE / DEVANT','المنصة / الأمام')}</div>
+ {displayedLayout.map((z,i)=>{const item=zones.find(v=>v.id===(z.categoryId??''));if(!item)return null;const seats=showSaved?categorySeats(map.seats,item.id):previewZoneSeats(z,i+1);return <StudioZoneView key={id+'-'+(showSaved?'saved':'draft')+'-'+item.id} zone={item} layout={z} seats={seats} locale={locale} preview={!showSaved} disabled={busy} onSeat={block}/>;})}
+ <div className="studio-entrance">{l('ENTRÉE','المدخل')}</div>
+ {showSaved?<><div className="seat-legend">{([['available',l('Libre (couleur de zone)','متاح (لون المنطقة)')],['reserved',l('Réservé','محجوز')],['sold',l('Vendu','مباع')],['blocked',l('Bloqué','محظور')]] as const).map(([state,label])=><span key={state}><i className={state}/>{label}</span>)}</div><p>{l('Cliquez sur un siège libre pour le bloquer ou sur un siège bloqué pour le libérer.','انقر على مقعد متاح لحجبه أو محجوب لتحريره.')}</p></>:<p>{l('Prévisualisation uniquement : aucun siège n’est créé avant l’enregistrement.','معاينة فقط: لا يتم إنشاء المقاعد قبل الحفظ.')}</p>}
+ </>:<div className="studio-empty"><Grid2X2 size={36}/><h3>{l('Aucun plan numéroté','لا يوجد مخطط مرقم')}</h3><p>{l('Choisissez un placement numéroté et des capacités valides pour afficher le plan.','اختر مقاعد مرقمة وسعات صالحة لعرض المخطط.')}</p></div>}
  </div>
- {map.locked?<p>{map.mode==='free'?tr('Placement libre verrouillé : des commandes existent. Il n’est pas possible de numéroter rétroactivement les places.','المقاعد الحرة مثبتة بسبب وجود طلبات ولا يمكن ترقيمها بأثر رجعي.'):tr('Plan verrouillé : des commandes existent. Vous pouvez toujours bloquer les sièges libres.','المخطط مثبت لوجود طلبات. يمكنك حظر المقاعد المتاحة.')}</p>:<form className="a-form-grid" onSubmit={save}>
- <label>{tr('Placement','نوع المقاعد')}<select value={mode} onChange={e=>setMode(e.target.value as SeatingMode)}><option value="free">{tr('Libre','حر')}</option><option value="auto">{tr('Numéroté automatique','مرقم تلقائياً')}</option><option value="choice">{tr('Numéroté au choix','مرقم بالاختيار')}</option></select></label>
- {mode!=='free'&&<><label>{tr('Places par rangée (dernière rangée ajustée)','المقاعد في الصف')}<input type="number" min="1" max="40" required value={rowSize} onChange={e=>setRowSize(e.target.value)}/></label><label>{tr('Délai de paiement (heures)','مهلة الأداء بالساعات')}<input type="number" min=".25" max="8760" step=".25" required value={hours} onChange={e=>setHours(e.target.value)}/></label><p>{tr('Les zones utilisent les capacités des catégories de billets.','تستخدم المناطق سعة أنواع التذاكر.')}</p></>}
- <button className="a-primary" type="submit" disabled={busy||(mode!=='free'&&!categoryReady)}>{tr('Enregistrer / générer le plan','حفظ / إنشاء المخطط')}</button></form>}
- {map.mode!=='free'&&<><p>{tr('Cliquez sur une place libre pour la bloquer, ou sur une place bloquée pour la libérer.','انقر على مقعد متاح لحظره أو مقعد محظور لتحريره.')}</p>
- <label>{tr('Zone / tarif','المنطقة / النوع')}<select value={category} disabled={busy} onChange={e=>setZoneChoice({eventId:id,categoryId:e.target.value})}>{zones.map(z=><option value={z.id} key={z.id}>{z.name} · {seatCounts(categorySeats(map.seats,z.id)).available}/{seatCounts(categorySeats(map.seats,z.id)).total} {tr('libres','متاحة')}</option>)}</select></label>
- <SeatGrid seats={zoneSeats} locale={locale} admin disabled={busy} onSeat={block}/>
- <p><strong>{tr('Zone sélectionnée','المنطقة المختارة')} ({zoneCounts.total} {tr('places','مقاعد')}) :</strong> {countLine(zoneCounts)}</p>
- <p><strong>{tr('Total événement','إجمالي الفعالية')} ({counts.total} {tr('places','مقاعد')}) :</strong> {countLine(counts)}</p></>}
- <button className="a-secondary" disabled={busy} onClick={()=>void reload()}>{tr('Actualiser','تحديث')}</button>
+ </div>
  </>}
  </section>;
 }

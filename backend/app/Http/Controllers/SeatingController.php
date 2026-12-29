@@ -19,7 +19,7 @@ final class SeatingController extends Controller {
   SeatInventory::expireEvent($e);
   $seats=SeatInventory::numbered($e)?DB::table('event_seats as s')->leftJoin('orders as o','o.id','=','s.order_id')->where('s.event_id',$e->id)->orderBy('s.zone_no')->orderBy('s.row_no')->orderBy('s.seat_no')->get(['s.*','o.status as order_status'])->map(fn($s)=>[
    'id'=>$s->id,'categoryId'=>$s->category_id,'zone'=>(int)$s->zone_no,'row'=>(int)$s->row_no,'number'=>(int)$s->seat_no,'label'=>$s->label,'state'=>$s->blocked?'blocked':($s->order_id!==null?($s->order_status==='paid'?'sold':'reserved'):'available')])->values():[];
-  $data=['mode'=>$e->seating_mode,'holdMinutes'=>(int)$e->seat_hold_minutes,'rowSize'=>(int)$e->seat_row_size,'seats'=>$seats];
+  $data=['mode'=>$e->seating_mode,'holdMinutes'=>(int)$e->seat_hold_minutes,'rowSize'=>(int)$e->seat_row_size,'layout'=>SeatInventory::layout($e),'seats'=>$seats];
   if($admin)$data['locked']=DB::table('orders')->where('event_id',$e->id)->exists();
   return $data;
  }
@@ -30,9 +30,11 @@ final class SeatingController extends Controller {
   return response()->json(DB::transaction(fn()=> $this->map($this->event($id,$r),true),3),200,['Cache-Control'=>'private, no-store']);
  }
  public function configure(Request $r,string $id) {
-  $v=$r->validate(['mode'=>'required|in:free,auto,choice','rowSize'=>'required|integer|min:1|max:40','holdMinutes'=>'required|integer|min:15|max:525600']);
+  $v=$r->validate(['mode'=>'required|in:free,auto,choice','rowSize'=>'required|integer|min:1|max:40','holdMinutes'=>'required|integer|min:15|max:525600',
+   'layout'=>'sometimes|array|min:1|max:8','layout.*'=>'required|array:categoryId,capacity,rowSize,aisleAfter,color',
+   'layout.*.categoryId'=>'present|nullable|string|max:64','layout.*.capacity'=>'required|integer|min:1|max:5000','layout.*.rowSize'=>'required|integer|min:1|max:40','layout.*.aisleAfter'=>'required|integer|min:0|max:39','layout.*.color'=>'required|in:violet,gold,blue,teal,rose,slate']);
   return DB::transaction(function()use($r,$id,$v){
-   $e=$this->event($id,$r);SeatInventory::rebuild($e,$v['mode'],(int)$v['rowSize'],(int)$v['holdMinutes']);return ['ok'=>true];
+   $e=$this->event($id,$r);SeatInventory::rebuild($e,$v['mode'],(int)$v['rowSize'],(int)$v['holdMinutes'],$v['layout']??[]);return ['ok'=>true];
   },3);
  }
  public function block(Request $r,string $id) {

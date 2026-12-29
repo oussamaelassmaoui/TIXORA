@@ -11,6 +11,8 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void {}
     public function boot(): void
     {
+        // Keep reservation attempts separate from public catalogue polling.
+        RateLimiter::for('public-reservations',fn(Request $r)=>Limit::perMinute(8)->by('reservation-ip:'.$r->ip()));
         RateLimiter::for('staff-login',fn(Request $r)=>[
             Limit::perMinute(30)->by('staff-ip:'.$r->ip()),
             Limit::perMinutes(10,10)->by('staff-account:'.hash('sha256',strtolower(trim(substr(is_string($r->input('email'))?$r->input('email'):'',0,255))))),

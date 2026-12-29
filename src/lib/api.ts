@@ -1,13 +1,13 @@
 import {retryAfterSeconds} from './private-zip-retry';
 export class ApiError extends Error {
- constructor(message:string,public status:number,public retryAfter?:number){super(message);this.name='ApiError';}
+ constructor(message:string,public status:number,public retryAfter?:number,public reference?:string){super(message);this.name='ApiError';}
 }
 function apiFailure(data:unknown,status:number,retryAfter?:number):ApiError{
  const value=data&&typeof data==='object'?data as Record<string,unknown>:{};
  const errors=value.errors&&typeof value.errors==='object'?Object.values(value.errors).flat():[];
  const detail=errors.find((e):e is string=>typeof e==='string');
  const fallback=status===413?'Fichier ou requête trop volumineux.':status===400?'Requête refusée par le serveur (HTTP 400). Vérifiez le format et la taille.':'API error (HTTP '+status+')';
- return new ApiError(detail??(typeof value.message==='string'?value.message:fallback),status,retryAfter);
+ return new ApiError(detail??(typeof value.message==='string'?value.message:fallback),status,retryAfter,typeof value.reference==='string'&&/^[a-f0-9]{32}$/.test(value.reference)?value.reference:undefined);
 }
 export async function api<T>(path:string,method='GET',body?:unknown,onProgress?:(percent:number)=>void):Promise<T>{
  if(body instanceof FormData&&onProgress){

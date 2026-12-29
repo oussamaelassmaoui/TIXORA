@@ -74,4 +74,39 @@ class RefundTest extends TestCase {
   $this->postJson('/api/customer/orders/'.$pending.'/cancel',[],$customer)->assertOk();
   $this->assertDatabaseHas('orders',['id'=>$pending,'status'=>'cancelled']);
  }
+ public function test_dynamic_fees_use_snapshot_paid_price_and_server_quote(): void {
+  Queue::fake();$this->withoutMiddleware(\Illuminate\Routing\Middleware\ThrottleRequests::class);
+  $admin=$this->staff('admin');$customer=$this->customer('client@example.test');$other=$this->customer('other@example.test');
+  $event=$this->postJson('/api/admin/events',[
+   'title'=>['fr'=>'Test','ar'=>'اختبار'],'description'=>['fr'=>'','ar'=>''],'city'=>['fr'=>'Rabat','ar'=>'الرباط'],'venue'=>['fr'=>'Test','ar'=>'اختبار'],
+   'category'=>'music','date'=>now('Africa/Casablanca')->addDays(5)->toDateString(),'price'=>200,'capacity'=>20,'status'=>'published','cancel_hours'=>48,'allow_partial_refunds'=>true,
+   'cancel_fee_type'=>'percent','cancel_fee_value'=>1500,
+  ],$admin)->assertCreated()->json('id');
+  $body=['eventId'=>$event,'customer'=>'Test','email'=>'client@example.test','quantity'=>3];
+  $this->postJson('/api/orders',$body)->assertStatus(409);
+  $this->postJson('/api/admin/promos',['code'=>'FEE20','type'=>'percent','value'=>20],$admin)->assertCreated();
+  $ref=$this->postJson('/api/orders',$body+['cancelFeeType'=>'percent','cancelFeeValue'=>1500,'promoCode'=>'FEE20','expectedTotalCents'=>48000])->assertCreated()->assertJsonPath('amount',480)->json('reference');
+  $this->postJson('/api/admin/orders/'.$ref.'/cash',[],$admin)->assertOk();
+  DB::table('events')->where('id',$event)->update(['cancel_fee_type'=>'fixed','cancel_fee_value'=>99999]);
+  $this->getJson('/api/customer/orders',$customer)->assertOk()->assertJsonPath('orders.0.cancelFeeType','percent')->assertJsonPath('orders.0.cancelFeeValue',1500);
+  $codes=DB::table('tickets')->where('order_id',$ref)->orderBy('id')->pluck('code')->all();
+  $request=['codes'=>[$codes[0]],'reason'=>'Client request','fullRefund'=>true];
+  $this->postJson('/api/customer/orders/'.$ref.'/refund',$request+['expectedRefundCents'=>16000],$customer)->assertStatus(409);
+  $this->assertDatabaseCount('ticket_refunds',0);
+  $this->postJson('/api/customer/orders/'.$ref.'/refund',$request+['expectedRefundCents'=>13600],$other)->assertNotFound();
+  $refund=$this->postJson('/api/customer/orders/'.$ref.'/refund',$request+['expectedRefundCents'=>13600],$customer)->assertCreated()->assertJsonPath('amount',136)->assertJsonPath('feeAmount',24)->json('id');
+  $this->assertDatabaseHas('ticket_refunds',['id'=>$refund,'fee_cents'=>2400,'amount_cents'=>13600,'status'=>'pending']);
+  $this->postJson('/api/admin/refunds/'.$refund.'/confirm',['receivedConfirmation'=>true],$admin)->assertOk();
+  $this->postJson('/api/admin/refunds/'.$refund.'/confirm',['receivedConfirmation'=>true],$admin)->assertStatus(409);
+  $this->getJson('/api/customer/orders',$customer)->assertOk()->assertJsonPath('orders.0.refunds.0.feeAmount',24)->assertJsonPath('orders.0.refunds.0.status','confirmed');
+  $this->getJson('/api/customer/orders',$other)->assertOk()->assertJsonCount(0,'orders');
+  $override=$this->postJson('/api/admin/orders/'.$ref.'/refund',['codes'=>[$codes[1]],'reason'=>'Exceptional waiver','fullRefund'=>true,'expectedRefundCents'=>16000],$admin)->assertCreated()->assertJsonPath('amount',160)->assertJsonPath('feeAmount',0)->json('id');
+  $this->postJson('/api/admin/refunds/'.$override.'/confirm',['receivedConfirmation'=>true],$admin)->assertOk();
+  // A fixed fee greater than the actual price is capped. New reservations use the new policy.
+  $fresh=$this->postJson('/api/orders',array_replace($body,['quantity'=>1,'cancelFeeType'=>'fixed','cancelFeeValue'=>99999]))->assertCreated()->json('reference');
+  $this->postJson('/api/admin/orders/'.$fresh.'/cash',[],$admin)->assertOk();
+  $code=DB::table('tickets')->where('order_id',$fresh)->value('code');
+  $zero=$this->postJson('/api/customer/orders/'.$fresh.'/refund',['codes'=>[$code],'reason'=>'Fixed fee test','expectedRefundCents'=>0],$customer)->assertCreated()->assertJsonPath('amount',0)->assertJsonPath('feeAmount',200)->json('id');
+  $this->postJson('/api/admin/refunds/'.$zero.'/confirm',['receivedConfirmation'=>true],$admin)->assertOk();
+ }
 }

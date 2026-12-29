@@ -1,3 +1,4 @@
+import {loadTicketPdf} from './load-ticket-pdf.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
@@ -51,12 +52,13 @@ assert.ok(home.includes('displayEstimate(appliedQuote?.totalCents??subtotal)'));
 // Verify checkout request construction remains independent from selected currency, rate or estimate.
 const ast=ts.createSourceFile('home.tsx',home,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
 let payload='';
-function visit(node){if(ts.isVariableDeclaration(node)&&node.name.getText(ast)==='payload')payload=node.initializer.getText(ast);ts.forEachChild(node,visit)}
+function visit(node){if(ts.isVariableDeclaration(node)&&node.name.getText(ast)==='details')payload=node.initializer.getText(ast);ts.forEachChild(node,visit)}
 visit(ast);
 assert.ok(payload.includes('expectedTotalCents:appliedQuote.totalCents'));
+assert.ok(home.includes('sendReservation({...details,requestId},attemptKey)'));
 assert.ok(!/currency|rate|estimate/i.test(payload));
 const {NextRequest}=require('next/server');
-const proxy=load('../src/app/api/[...path]/route.ts',{'@/lib/ticket-pdf':load('../src/lib/ticket-pdf.ts')});
+const proxy=load('../src/app/api/[...path]/route.ts',{'@/lib/ticket-pdf':loadTicketPdf().exports});
 const originalFetch=globalThis.fetch;
 try{
  let count=0;

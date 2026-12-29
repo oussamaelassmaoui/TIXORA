@@ -45,10 +45,18 @@ class SecurityV19Test extends TestCase {
         $event=(string)Str::uuid();$title=json_encode(['fr'=>'Test','ar'=>'Test']);
         DB::table('events')->insert(['id'=>$event,'title'=>$title,'description'=>$title,'city'=>$title,'venue'=>$title,'category'=>'music','date'=>now('Africa/Casablanca')->toDateString(),'price_cents'=>10000,'capacity'=>1,'status'=>'published','image'=>'/images/music.jpg','created_at'=>now(),'updated_at'=>now()]);
         $payload=['eventId'=>$event,'customer'=>'Test','email'=>'customer@example.test','quantity'=>1,'requestId'=>bin2hex(random_bytes(32))];
+        // Catalogue polling must not consume the reservation-specific quota.
+        for($i=0;$i<12;$i++){
+            $this->getJson('/api/events')->assertOk();
+            $this->getJson('/api/event-categories')->assertOk();
+        }
         $first=$this->postJson('/api/orders',$payload)->assertCreated()->json();
         $this->postJson('/api/orders',$payload)->assertOk()->assertJsonPath('reference',$first['reference'])->assertJsonPath('downloadToken',$first['downloadToken']);
         $this->postJson('/api/orders',array_replace($payload,['customer'=>'Different']))->assertStatus(409);
         $this->assertDatabaseCount('orders',1);
         $this->postJson('/api/orders',array_replace($payload,['requestId'=>bin2hex(random_bytes(32))]))->assertStatus(409);
+        for($i=0;$i<4;$i++)$this->postJson('/api/orders',$payload)->assertOk()->assertJsonPath('reference',$first['reference']);
+        $this->postJson('/api/orders',$payload)->assertStatus(429)->assertHeader('Retry-After');
+        $this->assertDatabaseCount('orders',1);
     }
 }

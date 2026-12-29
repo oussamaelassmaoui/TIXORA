@@ -4,6 +4,7 @@ export type SettlementDirection='to_platform'|'to_organizer';
 export type Settlement={id:string;direction:SettlementDirection;amountCents:number;reference:string;transferDate:string;recordedAt:string;voidedAt:string|null;voidReason:string|null};
 export type FinanceReport=FinanceEvent&{
  rateLocked:boolean;rateHistory:{rateBps:number;date:string}[];settlements:Settlement[];
+ cancellationFeeCents?:number;pendingCancellationFeeCents?:number;
  grossCents:number;refundedCents:number;pendingRefundCents:number;netCents:number;availableCents:number;
  commissionCents:number|null;organizerShareCents:number|null;commissionAvailableCents:number|null;organizerAvailableCents:number|null;
  platformRecordedCents:number;organizerRecordedCents:number;platformRoomCents:number|null;organizerRoomCents:number|null;

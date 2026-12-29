@@ -32,8 +32,9 @@ class EventoraController extends Controller
         $e['price'] = ((int)$e['price_cents'])/100;
         $e['capacity'] = (int)$e['capacity'];
         $e['is_featured'] = (bool)($e['is_featured'] ?? false);
+        $e['cancel_fee_type']=RefundPolicy::feeType($row); $e['cancel_fee_value']=RefundPolicy::feeValue($row);
         $e['cancel_hours']=(int)$e['cancel_hours']; $e['allow_partial_refunds']=(bool)$e['allow_partial_refunds'];
-        unset($e['price_cents'],$e['created_at'],$e['updated_at']);
+        unset($e['price_cents'],$e['created_at'],$e['updated_at'],$e['seat_layout']);
         return $e;
     }
     private function order($o): array {
@@ -167,7 +168,7 @@ class EventoraController extends Controller
             'events'=>$events,
             'orders'=>EventAccess::orders($actor)->orderBy('created_at')->orderBy('id')->get()->map(fn($o)=>$this->order($o))->values(),
             'refunds'=>$manage?RefundController::records($actor):[],
-            'ticketRecords'=>EventAccess::tickets($actor)->orderBy('id')->get()->map(fn($t)=>['code'=>$t->code,'orderId'=>$t->order_id,'used'=>$t->checked_at!==null,'refundId'=>$t->refund_id,'seatLabel'=>$t->seat_label,'checkedAt'=>$t->checked_at ? Carbon::parse($t->checked_at)->utc()->toIso8601String() : null,'checkedBy'=>$operators[$t->checked_by]??null])->values(),
+            'ticketRecords'=>EventAccess::tickets($actor)->orderByDesc('created_at')->orderByDesc('id')->get()->map(fn($t)=>['id'=>(int)$t->id,'createdAt'=>$t->created_at ? Carbon::parse($t->created_at)->utc()->toIso8601String() : null,'code'=>$t->code,'orderId'=>$t->order_id,'used'=>$t->checked_at!==null,'refundId'=>$t->refund_id,'seatLabel'=>$t->seat_label,'checkedAt'=>$t->checked_at ? Carbon::parse($t->checked_at)->utc()->toIso8601String() : null,'checkedBy'=>$operators[$t->checked_by]??null])->values(),
             'promos'=>$manage?PromoController::records($actor):[],
             'staff'=>$staff->map(fn($s)=>['id'=>$s->id,'name'=>$s->name,'email'=>$s->email,'role'=>$s->role,'active'=>(bool)$s->active,'accountReady'=>$s->user_id!==null,'eventId'=>$assignments[$s->user_id]??null])->values(),
             'checked'=>EventAccess::tickets($actor)->whereNotNull('checked_at')->pluck('code'),
@@ -199,6 +200,7 @@ class EventoraController extends Controller
             'price'=>'required|numeric|min:0|max:1000000|decimal:0,2','capacity'=>'required|integer|min:1|max:1000000',
             'status'=>['required',Rule::in(['draft','published','archived'])],
             'is_featured'=>'sometimes|required|boolean',
+            'cancel_fee_type'=>'required_with:cancel_fee_value|in:percent,fixed','cancel_fee_value'=>'required_with:cancel_fee_type|integer|min:0|max:100000000',
             'cancel_hours'=>'sometimes|required|integer|in:-1,24,48,72,168','allow_partial_refunds'=>'sometimes|required|boolean',
             'ticket_details'=>'nullable|array:time,address,organizer,instructions',
             'ticket_details.time'=>'nullable|date_format:H:i',
@@ -215,6 +217,10 @@ class EventoraController extends Controller
             'ticket_categories.*.ar'=>'required|string|max:40',
             'ticket_categories.*.price'=>'required|numeric|min:0|max:1000000|decimal:0,2',
         ]);
+        if(isset($v['cancel_fee_type'])){
+            abort_if((int)$v['cancel_fee_value']>($v['cancel_fee_type']==='percent'?10000:100000000),422,'Invalid cancellation fee.');
+            $v['cancel_fee_value']=(int)$v['cancel_fee_value'];
+        }
         foreach (['title','description','city','venue'] as $k) {
             $v[$k]=json_encode(['fr'=>$v[$k]['fr']??'','ar'=>$v[$k]['ar']??''],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
         }
@@ -288,7 +294,7 @@ class EventoraController extends Controller
                 abort_if($v['capacity']<$this->allocated($id),409,'Capacity below existing reservations.');
                 $v=$this->finalizeCategories($v,$old);
                 SeatInventory::assertCompatible($old,$v);
-                DB::table('events')->where('id',$id)->update($v); return ['ok'=>true];
+                DB::table('events')->where('id',$id)->update($v); \App\Services\CustomerNotifications::eventChanged($old,$v); return ['ok'=>true];
             },3);
         } catch(\Throwable $e){ImageUploads::cleanupFailed($created);throw $e;}
     }
@@ -299,18 +305,18 @@ class EventoraController extends Controller
     public function eventStatus(Request $r,string $id) {
         $v=$r->validate(['status'=>['required',Rule::in(['draft','published','archived'])]]);
         return DB::transaction(function () use($id,$v,$r) {
-            $event=$this->eventRow($id,$r->user()); $this->publication($r->user(),$event,$v['status']); DB::table('events')->where('id',$id)->update($v+['updated_at'=>now()]); return ['ok'=>true];
+            $event=$this->eventRow($id,$r->user()); $this->publication($r->user(),$event,$v['status']); DB::table('events')->where('id',$id)->update($v+['updated_at'=>now()]); \App\Services\CustomerNotifications::eventChanged($event,$v); return ['ok'=>true];
         },3);
     }
     public function reserve(Request $r) {
-        $v=$r->validate(['eventId'=>'required|uuid','customer'=>'required|string|max:100','email'=>'required|email|max:255','quantity'=>'required|integer|min:1|max:5','categoryId'=>'nullable|string|max:64','locale'=>'nullable|in:fr,ar','promoCode'=>'nullable|string|max:32','expectedTotalCents'=>'required_with:promoCode|nullable|integer|min:0|max:500000000','seatIds'=>'sometimes|array|max:5','seatIds.*'=>'required|uuid|distinct','requestId'=>'nullable|string|regex:/^[a-f0-9]{64}$/D']);
+        $v=$r->validate(['eventId'=>'required|uuid','customer'=>'required|string|max:100','email'=>'required|email|max:255','quantity'=>'required|integer|min:1|max:5','categoryId'=>'nullable|string|max:64','locale'=>'nullable|in:fr,ar','promoCode'=>'nullable|string|max:32','expectedTotalCents'=>'required_with:promoCode|nullable|integer|min:0|max:500000000','seatIds'=>'sometimes|array|max:5','seatIds.*'=>'required|uuid|distinct','cancelFeeType'=>'required_with:cancelFeeValue|in:percent,fixed','cancelFeeValue'=>'required_with:cancelFeeType|integer|min:0|max:100000000','requestId'=>'nullable|string|regex:/^[a-f0-9]{64}$/D']);
         return DB::transaction(function () use($v) {
             $e=$this->eventRow($v['eventId']);
             SeatInventory::expireEvent($e);
             $requestId=$v['requestId']??null;
             abort_if($requestId&&!config('app.key'),503,'Reservation service unavailable.');
             $reservationKey=$requestId?hash('sha256',$requestId):null;
-            $fingerprint=$requestId?hash_hmac('sha256',json_encode(array_merge([$v['eventId'],$v['customer'],strtolower($v['email']),(int)$v['quantity'],$v['categoryId']??null,$v['locale']??'fr',$v['promoCode']??null,isset($v['expectedTotalCents'])?(int)$v['expectedTotalCents']:null],empty($v['seatIds'])?[]:[$v['seatIds']]),JSON_THROW_ON_ERROR),(string)config('app.key')):null;
+            $fingerprint=$requestId?hash_hmac('sha256',json_encode(array_merge([$v['eventId'],$v['customer'],strtolower($v['email']),(int)$v['quantity'],$v['categoryId']??null,$v['locale']??'fr',$v['promoCode']??null,isset($v['expectedTotalCents'])?(int)$v['expectedTotalCents']:null],empty($v['seatIds'])?[]:[$v['seatIds']],empty($v['cancelFeeValue'])?[]:[['cancelFeeType'=>$v['cancelFeeType'],'cancelFeeValue'=>(int)$v['cancelFeeValue']]]),JSON_THROW_ON_ERROR),(string)config('app.key')):null;
             $retryToken=$requestId?hash_hmac('sha256','tixora:reservation:v1:'.$e->id.':'.$requestId,(string)config('app.key')):null;
             if($reservationKey){
                 $previous=DB::table('orders')->where('event_id',$e->id)->where('reservation_key',$reservationKey)->first();
@@ -320,6 +326,9 @@ class EventoraController extends Controller
                         'promoCode'=>$previous->promo_code,'discount'=>(($previous->original_unit_price_cents??$previous->unit_price_cents)-$previous->unit_price_cents)*$previous->quantity/100,'downloadToken'=>$retryToken,'seatLabels'=>json_decode($previous->seat_labels??'null',true),'seatHoldExpiresAt'=>$previous->seat_hold_expires_at?Carbon::parse($previous->seat_hold_expires_at)->utc()->toIso8601String():null],200);
                 }
             }
+            // A stale page or old client may not silently accept newly introduced fees.
+            $feeType=RefundPolicy::feeType($e);$feeValue=RefundPolicy::feeValue($e);
+            abort_if((int)($v['cancelFeeValue']??0)!==$feeValue||($feeValue>0&&($v['cancelFeeType']??null)!==$feeType),409,'CANCELLATION_POLICY_CHANGED');
             abort_if($e->status!=='published'||$e->date<$this->today(),409,'Event unavailable.');
             abort_if($this->allocated($e->id)+$v['quantity']>$e->capacity,409,'Not enough places.');
             $categories=json_decode($e->ticket_categories??'[]',true)?:[];
@@ -351,8 +360,9 @@ class EventoraController extends Controller
             $token=$retryToken??bin2hex(random_bytes(32));
             $id=(string)Str::uuid();
             DB::table('orders')->insert(['id'=>$id,'event_id'=>$e->id,'customer'=>$v['customer'],'email'=>strtolower($v['email']),
-                'quantity'=>$v['quantity'],'cancel_hours'=>$e->cancel_hours,'allow_partial_refunds'=>$e->allow_partial_refunds,'unit_price_cents'=>$price,'original_unit_price_cents'=>$promo?$original:null,'promo_id'=>$promo['id']??null,'promo_code'=>$promo['code']??null,'ticket_category'=>$category?json_encode($category,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE):null,'ticket_locale'=>$v['locale']??'fr','download_token_hash'=>hash('sha256',$token),'reservation_key'=>$reservationKey,'reservation_fingerprint'=>$fingerprint,'method'=>'cash','status'=>'pending','seat_hold_expires_at'=>$expires,'seat_labels'=>$seats?json_encode($seatLabels,JSON_THROW_ON_ERROR):null,'created_at'=>now(),'updated_at'=>now()]);
+                'quantity'=>$v['quantity'],'cancel_fee_type'=>$feeType,'cancel_fee_value'=>$feeValue,'cancel_hours'=>$e->cancel_hours,'allow_partial_refunds'=>$e->allow_partial_refunds,'unit_price_cents'=>$price,'original_unit_price_cents'=>$promo?$original:null,'promo_id'=>$promo['id']??null,'promo_code'=>$promo['code']??null,'ticket_category'=>$category?json_encode($category,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE):null,'ticket_locale'=>$v['locale']??'fr','download_token_hash'=>hash('sha256',$token),'reservation_key'=>$reservationKey,'reservation_fingerprint'=>$fingerprint,'method'=>'cash','status'=>'pending','seat_hold_expires_at'=>$expires,'seat_labels'=>$seats?json_encode($seatLabels,JSON_THROW_ON_ERROR):null,'created_at'=>now(),'updated_at'=>now()]);
             SeatInventory::claim($seats,$id);
+            \App\Services\CustomerNotifications::record((object)['id'=>$id,'email'=>$v['email']],'reservation_created');
             return response()->json(['reference'=>$id,'status'=>'pending','amount'=>($price*$v['quantity'])/100,'promoCode'=>$promo['code']??null,'discount'=>(($original-$price)*$v['quantity'])/100,'downloadToken'=>$token,'seatLabels'=>$seatLabels,'seatHoldExpiresAt'=>$expires?->utc()->toIso8601String()],201);
         },3);
     }
@@ -365,6 +375,7 @@ class EventoraController extends Controller
             $seats=SeatInventory::numbered($e)?DB::table('event_seats')->where('order_id',$id)->orderBy('zone_no')->orderBy('row_no')->orderBy('seat_no')->lockForUpdate()->get():collect();
             if(SeatInventory::numbered($e))abort_unless($seats->count()===(int)$o->quantity,409,'Seat allocation mismatch.');
             for ($i=0;$i<$o->quantity;$i++) DB::table('tickets')->insert(['order_id'=>$id,'code'=>strtoupper(bin2hex(random_bytes(24))),'seat_id'=>$seats->get($i)?->id,'seat_label'=>$seats->get($i)?->label,'created_at'=>now(),'updated_at'=>now()]);
+            \App\Services\CustomerNotifications::record($o,'payment_confirmed');
             return ['ok'=>true];
         },3);
         if(isset($result['expired']))return response()->json(['message'=>'Seat hold expired.'],409);
@@ -424,7 +435,7 @@ class EventoraController extends Controller
                 DB::table('promo_codes')->where('id',$o->promo_id)->where('uses','>',0)->decrement('uses',1,['updated_at'=>now()]);
             }
             SeatInventory::releaseOrder($id);
-            DB::table('orders')->where('id',$id)->update(['status'=>'cancelled','cancelled_at'=>now(),'updated_at'=>now()]); return ['ok'=>true];
+            DB::table('orders')->where('id',$id)->update(['status'=>'cancelled','cancelled_at'=>now(),'updated_at'=>now()]); \App\Services\CustomerNotifications::record($o,'reservation_cancelled'); return ['ok'=>true];
         },3);
     }
     private function staffPasswordValue(Request $r): string {

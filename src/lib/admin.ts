@@ -21,12 +21,29 @@ export function eventStatusChoices(role:StaffUser['role'],event:AdminEvent|null)
 }
 export type CheckIn={id:number;customer:string;event:Record<'fr'|'ar',string>;operator:string|null;checkedAt:string};
 export type Staff={id:string;name:string;email:string;role:'manager'|'scanner'|'organizer';eventId?:string|null;active:boolean;accountReady:boolean};
-export type AdminData={eventCategories?:EventCategory[];refunds?:RefundRecord[];promos?:PromoRecord[];events:AdminEvent[];orders:AdminOrder[];checked:string[];staff:Staff[];ticketRecords:{code:string;orderId:string;used:boolean;seatLabel?:string|null;refundId?:string|null;checkedAt?:string|null;checkedBy?:string|null}[];today:string};
+export type AdminTicketRecord={id?:number;createdAt?:string|null;code:string;orderId:string;used:boolean;seatLabel?:string|null;refundId?:string|null;checkedAt?:string|null;checkedBy?:string|null};
+export type AdminData={eventCategories?:EventCategory[];refunds?:RefundRecord[];promos?:PromoRecord[];events:AdminEvent[];orders:AdminOrder[];checked:string[];staff:Staff[];ticketRecords:AdminTicketRecord[];today:string};
 export function gross(o:AdminOrder){return Math.round(o.quantity*o.unitPrice*100)/100;}
 export function total(o:AdminOrder){return Math.round((gross(o)-(o.refundedAmount??0))*100)/100;}
 export function paidOrders(data:AdminData){return data.orders.filter(o=>o.status==='paid');}
 export function sold(data:AdminData,id:string){return paidOrders(data).filter(o=>o.eventId===id).reduce((sum,o)=>sum+activeQuantity(o),0);}
-export function tickets(data:AdminData){return data.ticketRecords.flatMap(t=>{if(t.refundId)return [];const order=data.orders.find(o=>o.id===t.orderId&&o.status==='paid');return order?[{code:t.code,order,used:t.used,seatLabel:t.seatLabel,checkedAt:t.checkedAt??null,checkedBy:t.checkedBy??null}]:[];});}
+// The previous API returned ascending ticket IDs; reverse that legacy order if metadata is absent.
+export function newestTicketRecords(records:readonly AdminTicketRecord[]):AdminTicketRecord[]{
+ const time=(value?:string|null)=>{const parsed=value?Date.parse(value):NaN;return Number.isFinite(parsed)?parsed:null;};
+ return records.map((record,index)=>({record,index})).sort((a,b)=>{
+  const x=time(a.record.createdAt),y=time(b.record.createdAt);
+  if(x!==null&&y!==null&&x!==y)return y-x;
+  if(x!==null&&y===null)return -1;
+  if(x===null&&y!==null)return 1;
+  if(a.record.id!==undefined&&b.record.id!==undefined&&a.record.id!==b.record.id)return b.record.id-a.record.id;
+  return b.index-a.index;
+ }).map(({record})=>record);
+}
+export function newestCheckIns<T extends {checkedAt?:string|null}>(records:readonly T[]):T[]{
+ const time=(value?:string|null)=>{const parsed=value?Date.parse(value):NaN;return Number.isFinite(parsed)?parsed:0;};
+ return [...records].sort((a,b)=>time(b.checkedAt)-time(a.checkedAt));
+}
+export function tickets(data:AdminData){return newestTicketRecords(data.ticketRecords).flatMap(t=>{if(t.refundId)return [];const order=data.orders.find(o=>o.id===t.orderId&&o.status==='paid');return order?[{code:t.code,order,used:t.used,seatLabel:t.seatLabel,checkedAt:t.checkedAt??null,checkedBy:t.checkedBy??null}]:[];});}
 export function stats(data:AdminData){const paid=paidOrders(data);return {revenue:paid.reduce((sum,o)=>sum+total(o),0),sold:paid.reduce((sum,o)=>sum+activeQuantity(o),0),orders:data.orders.filter(o=>activeQuantity(o)>0).length,checkins:tickets(data).filter(t=>t.used).length};}
 
 export type RefundTarget={orderId:string;code?:string};

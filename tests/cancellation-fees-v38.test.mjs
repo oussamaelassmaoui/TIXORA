@@ -1,0 +1,37 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
+import ts from 'typescript';
+const require=createRequire(import.meta.url);
+const read=p=>readFileSync(new URL(p,import.meta.url),'utf8');
+function run(path){
+ const out={exports:{}};
+ new Function('require','module','exports',ts.transpile(read(path),{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}))(require,out,out.exports);
+ return out.exports;
+}
+const {cancellationQuote,cancellationFeeText}=run('../src/lib/refunds.ts');
+assert.deepEqual(cancellationQuote(200,2,{cancelFeeType:'percent',cancelFeeValue:1500}),{grossCents:40000,feeCents:6000,refundCents:34000});
+assert.deepEqual(cancellationQuote(160,1,{cancelFeeType:'percent',cancelFeeValue:1500}),{grossCents:16000,feeCents:2400,refundCents:13600});
+assert.deepEqual(cancellationQuote(300,1,{cancelFeeType:'fixed',cancelFeeValue:3000}),{grossCents:30000,feeCents:3000,refundCents:27000});
+assert.deepEqual(cancellationQuote(25,2,{cancelFeeType:'fixed',cancelFeeValue:3000}),{grossCents:5000,feeCents:5000,refundCents:0});
+assert.deepEqual(cancellationQuote(0,2,{cancelFeeType:'fixed',cancelFeeValue:3000}),{grossCents:0,feeCents:0,refundCents:0});
+assert.deepEqual(cancellationQuote(0.05,3,{cancelFeeType:'percent',cancelFeeValue:1000}),{grossCents:15,feeCents:3,refundCents:12});
+assert.deepEqual(cancellationQuote(100,1,{cancelFeeType:'percent',cancelFeeValue:10000}),{grossCents:10000,feeCents:10000,refundCents:0});
+assert.deepEqual(cancellationQuote(100,1,{cancelFeeType:'fixed',cancelFeeValue:10000},true),{grossCents:10000,feeCents:0,refundCents:10000});
+assert.equal(cancellationQuote(200,1,{}).refundCents,20000);
+assert.match(cancellationFeeText({cancelFeeType:'percent',cancelFeeValue:1500},'fr'),/15 %/);
+const {createRefundReceipt}=run('../src/lib/refund-receipt.ts');
+const receipt={id:'test-ref',orderId:'test-order',quantity:2,amount:340,feeAmount:60,status:'confirmed',date:'2026-12-29',confirmedAt:'2026-12-29 10:00:00'};
+const pdf=createRefundReceipt(receipt).output('arraybuffer');
+assert.equal(Buffer.from(pdf).subarray(0,4).toString(),'%PDF');
+assert.throws(()=>createRefundReceipt({...receipt,status:'pending'}));
+const server=read('../backend/app/Http/Controllers/RefundController.php');
+assert.match(server,/RefundPolicy::feeQuote\(\$o,\$count,\$full\)/);
+assert.match(server,/REFUND_AMOUNT_CHANGED/);
+assert.match(server,/fee_cents/);
+const reserve=read('../backend/app/Http/Controllers/EventoraController.php');
+assert.match(reserve,/CANCELLATION_POLICY_CHANGED/);
+assert.match(reserve,/'cancel_fee_type'=>\$feeType,'cancel_fee_value'=>\$feeValue/);
+assert.match(read('../backend/database/migrations/2026_12_29_000018_add_cancellation_fees.php'),/unsignedInteger\('cancel_fee_value'\)->default\(0\)/);
+assert.match(read('../src/components/home.tsx'),/cancelFeeValue:selected.cancel_fee_value\?\?0/);
+console.log('V38: fees, caps, rounding, promotion, full waiver, legacy zero, PDF and source contracts PASS');

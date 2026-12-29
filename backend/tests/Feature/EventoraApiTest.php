@@ -127,6 +127,8 @@ class EventoraApiTest extends TestCase
         $this->assertDatabaseHas('orders',['id'=>$ref,'ticket_email_status'=>'queued']);
         $this->postJson('/api/admin/orders/'.$ref.'/cash',[],$h)->assertStatus(409);
         $data=$this->getJson('/api/admin/data',$h)->assertJsonCount(2,'ticketRecords')->assertJsonPath('orders.0.status','paid');
+        $this->assertGreaterThan($data->json('ticketRecords.1.id'),$data->json('ticketRecords.0.id'));
+        $this->assertNotNull($data->json('ticketRecords.0.createdAt'));
         $code=$data->json('ticketRecords.0.code');
         $this->assertSame(48,strlen($code));
         $this->postJson('/api/admin/check-in',['code'=>$code],$h)->assertJsonPath('result','valid')->assertJsonPath('customer','Client Test')->assertJsonStructure(['checkedAt']);

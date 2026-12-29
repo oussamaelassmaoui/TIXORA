@@ -16,23 +16,44 @@ final class SeatInventory {
   return $categories;
  }
  /** All mutations below must hold the event row lock, as do existing payment/refund handlers. */
- public static function rebuild(object $event,string $mode,int $rowSize,int $hold): void {
+ public static function layout(object $event): array {
+  return json_decode($event->seat_layout??'[]',true)?:[];
+ }
+ // The server validates the exact set and capacities of tariff zones; never trust preview counts.
+ private static function plan(array $zones,array $layout,int $rowSize): array {
+  if(!$layout)return array_map(fn($z)=>['categoryId'=>$z['id'],'capacity'=>(int)$z['capacity'],'rowSize'=>$rowSize,'aisleAfter'=>0,'color'=>'violet'],$zones);
+  abort_unless(count($layout)===count($zones),422,'Layout must include every tariff zone exactly once.');
+  $byId=[];
+  foreach($zones as $z)$byId[$z['id']??'']=$z;
+  $result=[];
+  foreach($layout as $item){
+   $id=$item['categoryId']??null;$key=$id??'';
+   abort_unless(isset($byId[$key]),422,'Invalid or duplicate tariff zone.');
+   $zone=$byId[$key];unset($byId[$key]);
+   abort_unless((int)$item['capacity']===(int)$zone['capacity'],409,'Zone capacity changed. Refresh the plan.');
+   $width=(int)$item['rowSize'];$aisle=(int)$item['aisleAfter'];
+   abort_unless($width>=1&&$width<=40&&$aisle>=0&&$aisle<$width,422,'Invalid row or aisle.');
+   $result[]=['categoryId'=>$zone['id'],'capacity'=>(int)$zone['capacity'],'rowSize'=>$width,'aisleAfter'=>$aisle,'color'=>$item['color']];
+  }
+  return $result;
+ }
+ public static function rebuild(object $event,string $mode,int $rowSize,int $hold,array $layout=[]): void {
   abort_if(DB::table('orders')->where('event_id',$event->id)->exists(),409,'Seating plan is locked once an order exists.');
   if($mode!=='free'){
    abort_if((int)$event->capacity>self::MAX_SEATS,422,'Numbered plans support up to 5000 seats.');
-   $zones=self::zones($event);
+   $zones=self::plan(self::zones($event),$layout,$rowSize);
   }
   DB::table('event_seats')->where('event_id',$event->id)->delete();
   if($mode!=='free'){
    $batch=[];
    foreach($zones as $z=>$zone)for($i=0;$i<(int)$zone['capacity'];$i++){
-    $row=intdiv($i,$rowSize)+1;$seat=$i%$rowSize+1;
-    $batch[]=['id'=>(string)Str::uuid(),'event_id'=>$event->id,'category_id'=>$zone['id'],'zone_no'=>$z+1,'row_no'=>$row,'seat_no'=>$seat,'label'=>'Z'.($z+1).'-R'.$row.'-S'.$seat];
+    $width=$zone['rowSize'];$row=intdiv($i,$width)+1;$seat=$i%$width+1;
+    $batch[]=['id'=>(string)Str::uuid(),'event_id'=>$event->id,'category_id'=>$zone['categoryId'],'zone_no'=>$z+1,'row_no'=>$row,'seat_no'=>$seat,'label'=>'Z'.($z+1).'-R'.$row.'-S'.$seat];
     if(count($batch)>=100){DB::table('event_seats')->insert($batch);$batch=[];}
    }
    if($batch)DB::table('event_seats')->insert($batch);
   }
-  DB::table('events')->where('id',$event->id)->update(['seating_mode'=>$mode,'seat_hold_minutes'=>$hold,'seat_row_size'=>$rowSize,'updated_at'=>now()]);
+  DB::table('events')->where('id',$event->id)->update(['seating_mode'=>$mode,'seat_hold_minutes'=>$hold,'seat_row_size'=>$rowSize,'seat_layout'=>$mode==='free'||!$layout?null:json_encode($zones,JSON_THROW_ON_ERROR),'updated_at'=>now()]);
  }
  public static function assertCompatible(object $old,array $next): void {
   if(!self::numbered($old))return;
@@ -48,6 +69,7 @@ final class SeatInventory {
   if($order->promo_id!==null)DB::table('promo_codes')->where('id',$order->promo_id)->where('uses','>',0)->decrement('uses',1,['updated_at'=>now()]);
   self::releaseOrder($order->id);
   DB::table('orders')->where('id',$order->id)->update(['status'=>'cancelled','cancelled_at'=>now(),'updated_at'=>now()]);
+  CustomerNotifications::record($order,'reservation_expired');
   return true;
  }
  public static function expireEvent(object $event): int {
@@ -78,9 +100,10 @@ final class SeatInventory {
   $rows=$q->lockForUpdate()->get();
   abort_if($rows->count()<$qty,409,'Not enough available seats.');
   // Prefer adjacent seats in the same row. Fall back to the first available seats.
+  $aisle=0;foreach(self::layout($e) as $zone)if(($zone['categoryId']??null)===$category)$aisle=(int)$zone['aisleAfter'];
   foreach($rows->groupBy('row_no') as $row){
    $run=[];$last=0;
-   foreach($row as $s){if((int)$s->seat_no!==$last+1)$run=[];$run[]=$s;$last=(int)$s->seat_no;if(count($run)===$qty)return $run;}
+   foreach($row as $s){if((int)$s->seat_no!==$last+1||($aisle>0&&(int)$s->seat_no===$aisle+1))$run=[];$run[]=$s;$last=(int)$s->seat_no;if(count($run)===$qty)return $run;}
   }
   return $rows->take($qty)->all();
  }

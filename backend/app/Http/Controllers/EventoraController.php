@@ -15,6 +15,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
@@ -514,6 +515,10 @@ class EventoraController extends Controller
             $ref=DB::table('tickets')->where('code',$code)->first(); if(!$ref)return ['result'=>'invalid'];
             if(!EventAccess::orders($operator)->where('id',$ref->order_id)->exists())return ['result'=>'invalid'];
             [$e,$o]=$this->orderRow($ref->order_id,$operator);
+            // Same event-row lock as offline preparation: no ordinary check-in can
+            // race an exclusive offline station for this event.
+            abort_if(Schema::hasTable('offline_scan_sessions')&&DB::table('offline_scan_sessions')->where('event_id',$e->id)->whereNull('closed_at')->where('expires_at','>',now())->exists(),409,'Poste hors connexion actif pour cet événement. Utilisez ce poste jusqu’à sa clôture ou expiration.');
+
             $ticket=DB::table('tickets')->where('id',$ref->id)->lockForUpdate()->first();
             if(!$ticket)return ['result'=>'invalid'];
             if($ticket->refund_id!==null)return ['result'=>'invalid'];

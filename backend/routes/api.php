@@ -52,6 +52,11 @@ Route::middleware(['auth:sanctum','throttle:120,1',\App\Http\Middleware\AuditSta
         Route::get('/admin/me', [C::class,'me']);
         Route::get('/admin/check-ins', [C::class,'checkInHistory']);
         Route::post('/admin/check-in', [C::class,'checkIn']);
+        Route::get('/admin/offline-scan/events',[\App\Http\Controllers\OfflineScannerController::class,'events']);
+        Route::post('/admin/offline-scan/prepare',[\App\Http\Controllers\OfflineScannerController::class,'prepare'])->middleware('throttle:10,1');
+        Route::post('/admin/offline-scan/{id}/sync',[\App\Http\Controllers\OfflineScannerController::class,'sync'])->whereUuid('id');
+        Route::post('/admin/offline-scan/{id}/close',[\App\Http\Controllers\OfflineScannerController::class,'close'])->whereUuid('id');
+
     });
     Route::middleware('can:eventora-admin')->group(function () {
         Route::get('/admin/security',[C::class,'securityOverview']);

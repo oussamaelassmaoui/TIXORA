@@ -31,6 +31,10 @@ const actions:Record<string,Record<Locale,string>>={
  'POST api/admin/organizer-profiles/{id}/multipart':{fr:'Modification du profil public organisateur',ar:'تعديل الملف العام للمنظم'},
  'PUT api/admin/events/{id}/seating':{fr:'Configuration du plan de salle',ar:'إعداد مخطط القاعة'},
  'PATCH api/admin/events/{id}/seating/block':{fr:'Blocage / libération de siège',ar:'حظر أو تحرير مقعد'},
+ 'POST api/admin/offline-scan/prepare':{fr:'Activation du poste hors connexion',ar:'تفعيل جهاز دون اتصال'},
+ 'POST api/admin/offline-scan/{id}/sync':{fr:'Synchronisation du poste hors connexion',ar:'مزامنة جهاز دون اتصال'},
+ 'POST api/admin/offline-scan/{id}/sync conflicts':{fr:'Synchronisation du poste hors connexion',ar:'مزامنة جهاز دون اتصال'},
+ 'POST api/admin/offline-scan/{id}/close':{fr:'Clôture du poste hors connexion',ar:'إنهاء جهاز دون اتصال'},
  'POST api/admin/check-in':{fr:'Contrôle d’un billet',ar:'التحقق من تذكرة'},
  'POST api/admin/check-in valid':{fr:'Contrôle d’un billet',ar:'التحقق من تذكرة'},
  'POST api/admin/check-in used':{fr:'Contrôle d’un billet',ar:'التحقق من تذكرة'},
@@ -46,6 +50,7 @@ export function auditOutcome(entry:Pick<AuditEntry,'action'|'status'>,locale:Loc
  if(entry.status===401||entry.status===403)return {kind:'error',label:l('Refusé','مرفوض')};
  if(entry.status>=400)return {kind:'error',label:l('Échec','فشل')};
  if(entry.status>=200&&entry.status<300){
+  if(entry.action==='POST api/admin/offline-scan/{id}/sync conflicts')return {kind:'warning',label:l('Conflits à vérifier','تعارضات للمراجعة')};
   if(entry.action==='POST api/admin/check-in used')return {kind:'warning',label:l('Déjà utilisé','مستعملة سابقاً')};
   if(entry.action==='POST api/admin/check-in invalid')return {kind:'error',label:l('Billet refusé','تذكرة مرفوضة')};
   if(entry.action==='POST api/admin/check-in')return {kind:'unknown',label:l('Résultat non enregistré','النتيجة غير مسجلة')};

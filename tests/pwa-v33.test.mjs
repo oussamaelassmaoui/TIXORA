@@ -8,8 +8,8 @@ import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
 const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
 const origin='https://tixora.test';
-const files=['/pwa/pro-offline-fr.html','/pwa/pro-offline-ar.html','/branding/pro-icon-192.png'];
-const key='tixora-pro-offline-v33-1';
+const files=['/pwa/pro-offline-fr.html','/pwa/pro-offline-ar.html','/branding/pro-icon-192.png','/pro/offline-scanner.html','/pro/offline-scanner-v51.js','/pro/offline-scanner-v51.css'];
+const key='tixora-pro-offline-v51-1';
 
 test('PRO uses a distinct identity, in-scope start URL and actual distinct icon files; V32 identity preserved',async()=>{
   const pro=JSON.parse(read('public/branding/tixora-pro.webmanifest'));
@@ -47,7 +47,7 @@ function worker(){
  request(path,{method='GET',mode='navigate',destination='document'}={}){let result;handlers.get('fetch')({request:{url:new URL(path,origin).href,method,mode,destination},respondWith:response=>{result=response}});return result;}};
 }
 
-test('PRO worker caches only three public assets; preserves client and unrelated caches',async()=>{
+test('PRO worker caches only six public static assets; preserves client and unrelated caches',async()=>{
  const w=worker();for(const name of ['tixora-offline-v32-1','external','tixora-pro-offline-old'])w.stored.set(name,new Map());
  await w.lifecycle('install');await w.lifecycle('activate');
  assert.deepEqual(w.precached,files);assert.deepEqual(w.counts(),{claimed:1,skipped:1});
@@ -62,6 +62,11 @@ test('PRO network-first and offline FR/AR; API/private content never cached or q
  w.offline(true);assert.equal(await (await w.request('/pro/fr')).text(),files[0]);
  assert.equal(await (await w.request('/pro/ar')).text(),files[1]);
  assert.equal(await (await w.request(files[2],{mode:'no-cors',destination:'image'})).text(),files[2]);
+ assert.equal(await (await w.request('/pro/offline-scanner.html?lang=ar')).text(),files[3]);
+ assert.equal(await (await w.request(files[4],{mode:'cors',destination:'script'})).text(),files[4]);
+ assert.equal(await (await w.request(files[5],{mode:'cors',destination:'style'})).text(),files[5]);
+ assert.equal(w.request('/api/admin/offline-scan/events'),undefined);
+ assert.equal(w.request('/api/admin/offline-scan/prepare',{method:'POST'}),undefined);
  for(const path of ['/api/admin/check-in','/api/admin/data','/api/admin/tickets/private/pdf','/api/logout','/fr','/ar/admin','/pro/fr/private.pdf','https://other.test/pro/fr'])
    assert.equal(w.request(path),undefined,path);
  for(const method of ['POST','PUT','PATCH','DELETE'])assert.equal(w.request('/pro/fr',{method}),undefined);

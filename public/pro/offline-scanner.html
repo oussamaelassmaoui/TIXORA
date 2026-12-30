@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="fr" dir="ltr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#101019">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';script-src 'self';style-src 'self';connect-src 'self';img-src 'self';media-src 'self' blob:;base-uri 'none';form-action 'none'">
+<title>TIXORA PRO · Scanner Offline</title>
+<link rel="stylesheet" href="/pro/offline-scanner-v51.css">
+<script src="/pro/offline-scanner-v51.js" defer></script>
+</head>
+<body>
+<main>
+<header><div class="brand"><img src="/branding/pro-icon-192.png" alt="" width="40" height="40"><strong>TIXORA <span>PRO</span></strong></div><span id="network" class="pill" role="status">…</span></header>
+<h1 data-fr="Scanner Offline" data-ar="ماسح دون اتصال">Scanner Offline</h1>
+<p data-fr="Contrôle des billets publics sur un seul appareil préparé à l’avance." data-ar="مراقبة التذاكر العامة على جهاز واحد مُجهّز مسبقاً.">Contrôle des billets publics sur un seul appareil préparé à l’avance.</p>
+<p id="message" role="status" aria-live="polite"></p>
+<section id="prepare" hidden>
+<h2 data-fr="Préparer le poste" data-ar="تجهيز جهاز المراقبة">Préparer le poste</h2>
+<p data-fr="Connectez-vous d’abord à TIXORA PRO. La préparation réserve le contrôle de cet événement à cet appareil pendant 2 h maximum. Prévoyez un seul poste, sans vente ou remboursement pendant la coupure." data-ar="سجل الدخول أولاً. يحجز التجهيز مراقبة هذه الفعالية لهذا الجهاز لمدة ساعتين كحد أقصى. استخدم جهازاً واحداً دون مبيعات أو استرجاعات أثناء الانقطاع.">Connectez-vous d’abord à TIXORA PRO. La préparation réserve le contrôle de cet événement à cet appareil pendant 2 h maximum. Prévoyez un seul poste, sans vente ou remboursement pendant la coupure.</p>
+<label for="event" data-fr="Événement du jour" data-ar="فعالية اليوم">Événement du jour</label>
+<select id="event"></select>
+<button id="load" class="secondary" data-fr="Actualiser les événements" data-ar="تحديث الفعاليات">Actualiser les événements</button>
+<label class="consent"><input id="consent" type="checkbox"><span data-fr="Appareil de confiance dédié : je comprends que les autres scanners seront temporairement bloqués pour cet événement." data-ar="جهاز موثوق مخصص: أفهم أن الماسحات الأخرى ستتوقف مؤقتاً لهذه الفعالية.">Appareil de confiance dédié : je comprends que les autres scanners seront temporairement bloqués pour cet événement.</span></label>
+<button id="start" data-fr="Télécharger et activer" data-ar="تحميل وتفعيل">Télécharger et activer</button>
+</section>
+<section id="station" hidden>
+<h2 id="title"></h2><p id="expiration"></p>
+<div class="stats"><div><small data-fr="Billets chargés" data-ar="التذاكر المحملة">Billets chargés</small><strong id="total">0</strong></div><div><small data-fr="À synchroniser" data-ar="بانتظار المزامنة">À synchroniser</small><strong id="pending">0</strong></div><div><small data-fr="Confirmés" data-ar="مؤكدة">Confirmés</small><strong id="confirmed">0</strong></div><div><small data-fr="Conflits" data-ar="تعارضات">Conflits</small><strong id="conflicts">0</strong></div></div>
+<p class="warning" data-fr="Un résultat local est provisoire. Ne changez pas l’heure du téléphone, ne videz pas le stockage et gardez cet appareil jusqu’à la synchronisation." data-ar="النتيجة المحلية مؤقتة. لا تغير وقت الهاتف ولا تمسح التخزين واحتفظ بالجهاز حتى المزامنة.">Un résultat local est provisoire. Ne changez pas l’heure du téléphone, ne videz pas le stockage et gardez cet appareil jusqu’à la synchronisation.</p>
+<div id="cameraArea" hidden><video id="video" autoplay muted playsinline></video><button id="stop" class="secondary" data-fr="Fermer la caméra" data-ar="إغلاق الكاميرا">Fermer la caméra</button></div>
+<button id="camera" data-fr="Scanner un QR code" data-ar="مسح رمز QR">Scanner un QR code</button>
+<form id="manual"><label for="code" data-fr="Code du billet" data-ar="رمز التذكرة">Code du billet</label><div class="inline"><input id="code" dir="ltr" autocomplete="off" autocapitalize="characters" maxlength="64" required><button id="verify" type="submit" data-fr="Contrôler" data-ar="تحقق">Contrôler</button></div></form>
+<div id="result" role="status" aria-live="polite" hidden></div>
+<button id="sync" class="secondary" data-fr="Synchroniser maintenant" data-ar="مزامنة الآن">Synchroniser maintenant</button>
+<details><summary data-fr="Journal local des résultats" data-ar="سجل النتائج المحلي">Journal local des résultats</summary><ul id="history"></ul></details>
+<button id="close" class="secondary" data-fr="Clôturer et libérer le poste" data-ar="إنهاء وتحرير الجهاز">Clôturer et libérer le poste</button>
+</section>
+<a id="back" href="/pro/fr" data-fr="Retour à TIXORA PRO" data-ar="العودة إلى تيكسورا برو">Retour à TIXORA PRO</a>
+</main>
+</body>
+</html>

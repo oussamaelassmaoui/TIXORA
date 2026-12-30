@@ -22,6 +22,10 @@ final class AuditStaffMutation
                 $result=$response->getData(true)['result']??null;
                 if(in_array($result,['valid','used','invalid'],true))$action.=' '.$result;
             }
+            if($route?->uri()==='api/admin/offline-scan/{id}/sync'&&method_exists($response,'getData')){
+                $results=$response->getData(true)['results']??[];
+                foreach($results as $item)if(in_array($item['result']??null,['used','invalid'],true)){$action.=' conflicts';break;}
+            }
             SecurityAudit::record($request->user()?->id,$action,$response->getStatusCode(),$target);
             return $response;
         }catch(\Throwable $e){

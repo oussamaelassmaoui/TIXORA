@@ -68,7 +68,7 @@ export function PwaProvider({locale,children,pro=false}:{locale:Locale;children:
     return()=>{alive=false;navigator.serviceWorker.removeEventListener('controllerchange',sync);document.removeEventListener('visibilitychange',sync);};
   },[locale,pro]);
   return <PwaContext.Provider value={{ready,installed,online,ios,prompt,clearPrompt:()=>setPrompt(null)}}>
-    {!online&&<div className="pwa-offline-notice" role="status"><WifiOff size={18} aria-hidden="true"/>{pro?(locale==='ar'?'لا يوجد اتصال بالإنترنت. يلزم الاتصال للتحقق من التذاكر وإدارة الفعاليات.':'Hors connexion. Internet est nécessaire pour le contrôle des billets et la gestion des événements.'):(locale==='ar'?'لا يوجد اتصال بالإنترنت. يلزم الاتصال للتحقق من التذاكر والحجوزات.':'Hors connexion. Internet est nécessaire pour vérifier les billets et les réservations.')}</div>}
+    {!online&&<div className="pwa-offline-notice" role="status"><WifiOff size={18} aria-hidden="true"/>{pro?(locale==='ar'?'لا يوجد اتصال. يمكن استعمال الماسح المجهز مسبقاً دون اتصال.':'Hors connexion. Le scanner préparé peut fonctionner sans réseau.'):(locale==='ar'?'لا يوجد اتصال بالإنترنت. يلزم الاتصال للتحقق من التذاكر والحجوزات.':'Hors connexion. Internet est nécessaire pour vérifier les billets et les réservations.')}</div>}
     {children}
   </PwaContext.Provider>;
 }

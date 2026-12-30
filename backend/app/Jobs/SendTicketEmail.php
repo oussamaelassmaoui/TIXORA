@@ -7,7 +7,6 @@ use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
 use Throwable;
 class SendTicketEmail implements ShouldQueue
 {
@@ -26,10 +25,10 @@ class SendTicketEmail implements ShouldQueue
             $order=DB::table('orders')->where('id',$this->orderId)->first();
             $pdf=$renderer->render($this->orderId);
             $name='TIXORA-billets-'.$order->id.'.pdf';
-            $body="Bonjour ".$order->customer.",\n\nVotre paiement est confirmé. Vous trouverez en pièce jointe vos billets TIXORA (".($order->quantity-$order->cancelled_quantity)." place(s)).\nPrésentez le QR code de chaque billet le jour de l'événement. Ne partagez pas vos codes.\n\nRéférence : ".$order->id."\n\nMerci,\nTIXORA\n\nتم تأكيد الأداء. تجدون التذاكر مرفقة بهذا البريد. يرجى تقديم رمز التذكرة عند الدخول.";
-            $sent=Mail::mailer('smtp')->raw($body,function($message) use($order,$pdf,$name){
-                $message->to($order->email)->subject('TIXORA | Vos billets sont prêts')->attachData($pdf,$name,['mime'=>'application/pdf']);
-            });
+            $event=DB::table('events')->where('id',$order->event_id)->first();
+            if(!$event)throw new \RuntimeException('Event unavailable');
+            $template=\App\Services\TransactionalEmail::order('payment_confirmed',$order,$event);
+            $sent=\App\Services\TransactionalEmail::send($order->email,$template,['bytes'=>$pdf,'name'=>$name]);
             if($sent===null)throw new \RuntimeException('SMTP send not confirmed');
             DB::table('orders')->where('id',$this->orderId)->where('ticket_email_status','sending')
                 ->update(['ticket_email_status'=>'sent','ticket_email_sent_at'=>now()]);

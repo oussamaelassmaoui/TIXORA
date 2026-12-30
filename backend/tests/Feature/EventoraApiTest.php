@@ -144,7 +144,7 @@ class EventoraApiTest extends TestCase
         $renderer=\Mockery::mock(TicketPdf::class);
         $renderer->shouldReceive('render')->once()->with($ref)->andReturn('%PDF-test');
         $mailer=\Mockery::mock(\Illuminate\Mail\Mailer::class);
-        $mailer->shouldReceive('raw')->once()->andReturnUsing(function($body,$callback) use($ref) {
+        $mailer->shouldReceive('send')->once()->andReturnUsing(function($views,$data,$callback) use($ref) {
             $message=\Mockery::mock(\Illuminate\Mail\Message::class);
             $message->shouldReceive('to')->once()->with('customer@example.test')->andReturnSelf();
             $message->shouldReceive('subject')->once()->andReturnSelf();

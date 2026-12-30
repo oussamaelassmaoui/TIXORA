@@ -85,3 +85,21 @@ Artisan::command('tixora:push-key',function(){
 Artisan::command('tixora:push-send',function(){\App\Services\CustomerWebPush::drain();})->purpose('Process pending generic Web Push alerts');
 \Illuminate\Support\Facades\Schedule::command('tixora:notification-reminders')->everyFifteenMinutes()->withoutOverlapping();
 \Illuminate\Support\Facades\Schedule::command('tixora:push-send')->everyMinute()->withoutOverlapping();
+
+// V42 — new transactional e-mails through the existing tickets database worker.
+Artisan::command('tixora:activity-mail',function(){\App\Services\CustomerActivityEmail::queue();})->purpose('Queue fresh activity e-mails, without replaying history');
+\Illuminate\Support\Facades\Schedule::command('tixora:activity-mail')->everyMinute()->withoutOverlapping();
+
+// Local/SSH preview only. No real customer data, no SMTP and no queued job.
+Artisan::command('tixora:email-preview {kind=payment_confirmed} {locale=fr}',function(){
+ $kind=(string)$this->argument('kind');$locale=(string)$this->argument('locale');
+ if(!in_array($locale,['fr','ar'],true)||!in_array($kind,[...\App\Services\CustomerActivityEmail::KINDS,'payment_confirmed','refund_requested','refund_confirmed','login','private_invitation','private_reminder'],true)){$this->error('Invalid template or locale.');return 1;}
+ $event=(object)['id'=>'00000000-0000-4000-8000-000000000001','title'=>json_encode(['fr'=>'Événement de démonstration','ar'=>'فعالية تجريبية'],JSON_UNESCAPED_UNICODE),'date'=>now('Africa/Casablanca')->addDay()->toDateString(),'ticket_details'=>'{"time":"20:00"}','venue'=>'{"fr":"Salle de démonstration","ar":"قاعة تجريبية"}','city'=>'{"fr":"Casablanca","ar":"الدار البيضاء"}','image'=>'/images/music.jpg','status'=>'published'];
+ $order=(object)['id'=>'DEMO-REFERENCE','customer'=>'Client test','ticket_locale'=>$locale,'quantity'=>2,'cancelled_quantity'=>0,'unit_price_cents'=>25000];
+ if($kind==='login')$mail=\App\Services\TransactionalEmail::build($kind,$locale,['code'=>'123456']);
+ elseif(str_starts_with($kind,'private_'))$mail=\App\Services\TransactionalEmail::privateEvent($kind,(object)['name'=>'Invité test','places'=>2],(object)['title'=>$locale==='ar'?'دعوة تجريبية':'Invitation de démonstration','date'=>$event->date,'time'=>'20:00','venue'=>'Casablanca','design'=>json_encode(['locale'=>$locale])]);
+ else $mail=\App\Services\TransactionalEmail::order($kind,$order,$event,str_starts_with($kind,'refund_')?(object)['quantity'=>1,'amount_cents'=>22500,'fee_cents'=>2500]:null,$kind==='event_changed'?['date'=>'2027-01-01','time'=>'18:00','venue'=>'{"fr":"Ancienne salle","ar":"القاعة السابقة"}']:[]);
+ $path='email-previews/'.$kind.'-'.$locale.'.html';
+ if(!\Illuminate\Support\Facades\Storage::disk('local')->put($path,$mail['html'])){$this->error('Preview could not be saved.');return 1;}
+ $this->info('Preview (synthetic data, no email sent): '.\Illuminate\Support\Facades\Storage::disk('local')->path($path));return 0;
+})->purpose('Render a synthetic email HTML preview in private storage');

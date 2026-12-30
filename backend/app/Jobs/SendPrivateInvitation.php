@@ -7,7 +7,6 @@ use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
 final class SendPrivateInvitation implements ShouldQueue {
  use Dispatchable,InteractsWithQueue,Queueable;
  public int $tries=1;public int $timeout=75;
@@ -18,7 +17,8 @@ final class SendPrivateInvitation implements ShouldQueue {
   try{
    $g=$this->query()->first();if(!$g||$g->revoked_at||!$g->email||config('mail.default')!=='smtp')throw new \RuntimeException('Email unavailable');
    $bytes=$pdf->forEvent($this->eventId,$this->guestId);
-   $sent=Mail::mailer('smtp')->raw("Bonjour ".$g->name.",\n\nVoici votre invitation personnelle. Présentez votre QR code à l’entrée.\n\nTIXORA",fn($m)=>$m->to($g->email)->subject('Votre invitation privée')->attachData($bytes,'TIXORA-invitation.pdf',['mime'=>'application/pdf']));
+   $e=DB::table('private_events')->where('id',$this->eventId)->first();if(!$e)throw new \RuntimeException('Event unavailable');
+   $sent=\App\Services\TransactionalEmail::send($g->email,\App\Services\TransactionalEmail::privateEvent('private_invitation',$g,$e),['bytes'=>$bytes,'name'=>'TIXORA-invitation.pdf']);
    if($sent===null)throw new \RuntimeException('SMTP unconfirmed');
    $this->query()->where('email_status','sending')->update(['email_status'=>'sent']);
   }catch(\Throwable $ex){$this->query()->where('email_status','sending')->update(['email_status'=>'failed']);Log::warning('Private invitation email failed',['exception'=>get_class($ex)]);}

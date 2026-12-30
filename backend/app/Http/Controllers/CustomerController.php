@@ -7,7 +7,6 @@ use App\Services\RefundPolicy;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -61,10 +60,7 @@ class CustomerController extends Controller
             ],self::CODE_SECONDS);
         });
         try {
-            $body=$locale==='ar'
-                ?"رمز الدخول إلى حساب تيكسورا: ".$code."\nصالح لمدة 10 دقائق. لا تشاركه مع أي شخص. تجاهل الرسالة إن لم تطلب الرمز."
-                :"Votre code de connexion TIXORA : ".$code."\nValable 10 minutes. Ne le communiquez à personne. Ignorez ce message si vous ne l'avez pas demandé.";
-            $sent=Mail::mailer('smtp')->raw($body,fn($message)=>$message->to($email)->subject('TIXORA | Code de connexion'));
+            $sent=\App\Services\TransactionalEmail::send($email,\App\Services\TransactionalEmail::build('login',$locale,['code'=>$code]));
             if($sent===null)throw new \RuntimeException('SMTP unavailable');
         }catch(\Throwable $e){
             // No email/code/SMTP secret in logs. Never return the code to the browser.

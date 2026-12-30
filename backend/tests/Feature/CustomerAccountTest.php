@@ -34,8 +34,8 @@ class CustomerAccountTest extends TestCase
         $pending=$this->order($email,'pending','');
         $other=$this->order('other@example.test','paid',str_repeat('B',48));
         $mailer=\Mockery::mock(\Illuminate\Mail\Mailer::class);
-        $mailer->shouldReceive('raw')->once()->andReturnUsing(function($body,$callback) use(&$code,$email) {
-            preg_match('/\b[0-9]{6}\b/',$body,$m);$code=$m[0];
+        $mailer->shouldReceive('send')->once()->andReturnUsing(function($views,$data,$callback) use(&$code,$email) {
+            preg_match('/\b[0-9]{6}\b/',$data['text'],$m);$code=$m[0];
             $message=\Mockery::mock(\Illuminate\Mail\Message::class);
             $message->shouldReceive('to')->once()->with($email)->andReturnSelf();
             $message->shouldReceive('subject')->once()->andReturnSelf();

@@ -1,14 +1,14 @@
 import type {PublicEvent} from './events';
-export type DiscoveryFilters={date:string;maxPrice:string;free:boolean;available:boolean;sort:'newest'|'date'|'price'};
-export const defaultDiscovery:DiscoveryFilters={date:'',maxPrice:'',free:false,available:false,sort:'newest'};
+export type DiscoveryFilters={date:string;dateTo?:string;maxPrice:string;free:boolean;available:boolean;sort:'newest'|'date'|'price'|'price-desc'};
+export const defaultDiscovery:DiscoveryFilters={date:'',dateTo:'',maxPrice:'',free:false,available:false,sort:'newest'};
 export function eventMinPrice(event:PublicEvent){
  const prices=(event.ticket_categories??[]).map(c=>c.price).filter(p=>Number.isFinite(p)&&p>=0);
  return prices.length?Math.min(...prices):event.price;
 }
 export function filterDiscovery(events:readonly PublicEvent[],filters:DiscoveryFilters,fresh:boolean){
  const cap=filters.maxPrice===''?Infinity:Number(filters.maxPrice);
- const filtered=events.filter(e=>(!filters.date||e.date===filters.date)&&eventMinPrice(e)<=cap&&(!filters.free||eventMinPrice(e)===0)&&(!filters.available||(fresh&&e.remaining>0)));
- return filters.sort==='date'?[...filtered].sort((a,b)=>a.date.localeCompare(b.date)):filters.sort==='price'?[...filtered].sort((a,b)=>eventMinPrice(a)-eventMinPrice(b)):filtered;
+ const filtered=events.filter(e=>(!filters.date||(filters.dateTo?e.date>=filters.date:e.date===filters.date))&&(!filters.dateTo||e.date<=filters.dateTo)&&eventMinPrice(e)<=cap&&(!filters.free||eventMinPrice(e)===0)&&(!filters.available||(fresh&&e.remaining>0)));
+ return filters.sort==='date'?[...filtered].sort((a,b)=>a.date.localeCompare(b.date)):filters.sort==='price'?[...filtered].sort((a,b)=>eventMinPrice(a)-eventMinPrice(b)):filters.sort==='price-desc'?[...filtered].sort((a,b)=>eventMinPrice(b)-eventMinPrice(a)):filtered;
 }
 export function discoveryCities(events:readonly PublicEvent[]){
  const cities=new Map<string,{name:PublicEvent['city'];count:number;image:string}>();

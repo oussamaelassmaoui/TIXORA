@@ -1,4 +1,5 @@
 'use client';
+import {walletSearch} from '@/lib/customer';
 import Image from 'next/image';
 import Link from 'next/link';
 import QRCode from 'qrcode';
@@ -95,7 +96,7 @@ export default function CustomerAccount({locale}:{locale:Locale}){
   if(lock.current)return;lock.current=true;loggingOut.current=true;setBusy(true);requestVersion.current++;
   try{
    await api('customer/logout','POST');
-   requestVersion.current++;dialog.current?.close();setQr(null);setSavedPdf(null);setData(null);setWallet('all');setEmail('');setCode('');setChallenge('');setRemember(false);setSeconds(0);setLoading(false);setLoadFailed(false);setError('');
+   requestVersion.current++;dialog.current?.close();setQr(null);setSavedPdf(null);setData(null);setWallet('all');setWalletQuery('');setEmail('');setCode('');setChallenge('');setRemember(false);setSeconds(0);setLoading(false);setLoadFailed(false);setError('');
   }catch{setError(ar?'تعذر تسجيل الخروج. حاول مجدداً.':'Déconnexion non confirmée. Réessayez.');}
   finally{loggingOut.current=false;setBusy(false);lock.current=false;}
  }
@@ -113,8 +114,9 @@ export default function CustomerAccount({locale}:{locale:Locale}){
  function openQr(order:CustomerOrder,ticket:CustomerTicket,i:number){
   setQrSrc('');setQr({orderId:order.id,code:ticket.code,number:i+1});dialog.current?.showModal();
  }
+ const [walletQuery,setWalletQuery]=useState('');
  const [period,setPeriod]=useState<'all'|'future'|'past'>('all');
- const orders=data?filterCustomerOrders(walletOrders(data.orders,wallet,data.today),filter).filter(o=>period==='all'||(period==='future'?o.event.date>=data.today:o.event.date<data.today)):[];
+ const orders=data?filterCustomerOrders(walletOrders(data.orders,wallet,data.today),filter).filter(o=>period==='all'||(period==='future'?o.event.date>=data.today:o.event.date<data.today)).filter(o=>walletSearch(o,walletQuery)):[];
  const rememberOption=<label className="customer-remember"><input type="checkbox" checked={remember} disabled={busy} onChange={e=>setRemember(e.target.checked)}/><span>{ar?'تذكرني لمدة 30 يوماً':'Se souvenir de moi pendant 30 jours'}<small>{ar?'على جهازك الشخصي فقط.':'Sur votre appareil personnel uniquement.'}</small></span></label>;
  return <>
   <header className="customer-header"><div className="container customer-nav">
@@ -134,10 +136,11 @@ export default function CustomerAccount({locale}:{locale:Locale}){
    </section>:<>
     <div className="customer-heading"><div><span className="customer-email"><ShieldCheck size={16}/><b dir="ltr">{data.email}</b></span><h1>{t.title}</h1><p>{t.intro}</p></div><div className="customer-actions"><button className="customer-secondary" onClick={()=>void refresh()}><RefreshCw size={17}/>{t.refresh}</button><button className="customer-secondary" disabled={busy} onClick={()=>void logout()}><LogOut size={17}/>{t.logout}</button></div></div>
     <div className="wallet-tabs" aria-label={ar?'حالة التذاكر':'Portefeuille de billets'}>{([['all',ar?'الكل':'Toutes'],['upcoming',ar?'القادمة':'À venir'],['used',ar?'مستعملة':'Utilisés'],['cancelled',ar?'ملغاة':'Annulés']] as const).map(([v,label])=><button type="button" key={v} aria-pressed={wallet===v} className={'wallet-tab '+(wallet===v?'selected':'')} onClick={()=>{setWallet(v);setFilter('all');setPeriod('all');}}><small>{label}</small><strong>{walletOrders(data.orders,v,data.today).length}</strong></button>)}</div>
-    <NotificationCenter key={data.email} locale={locale} onUnauthorized={()=>{requestVersion.current++;setData(null);setSavedPdf(null);setLoadFailed(false);}} onOrder={id=>{setWallet('all');setFilter('all');setPeriod('all');void refresh().then(()=>requestAnimationFrame(()=>document.getElementById('order-'+id)?.scrollIntoView({behavior:'smooth',block:'start'})));}}/>
+    <NotificationCenter key={data.email} locale={locale} onUnauthorized={()=>{requestVersion.current++;setData(null);setSavedPdf(null);setLoadFailed(false);}} onOrder={id=>{setWallet('all');setFilter('all');setPeriod('all');setWalletQuery('');void refresh().then(()=>requestAnimationFrame(()=>document.getElementById('order-'+id)?.scrollIntoView({behavior:'smooth',block:'start'})));}}/>
     <div className="customer-filters">{([["all",ar?"كل التواريخ":"Toutes les dates"],["future",ar?"القادمة":"À venir"],["past",ar?"الماضية":"Passés"]] as const).map(([v,label])=><button className={"filter "+(period===v?"selected":"")} key={v} aria-pressed={period===v} onClick={()=>setPeriod(v)}>{label}</button>)}</div><div className="customer-filters">{(['all','paid','pending','cancelled','refunds'] as const).map(s=><button key={s} className={'filter '+(filter===s?'selected':'')} aria-pressed={filter===s} onClick={()=>setFilter(s)}>{s==='all'?t.all:s==='refunds'?(ar?'الاسترجاع':'Remboursements'):t[s]} <span>{s==='all'?data.orders.length:filterCustomerOrders(data.orders,s).length}</span></button>)}</div>
+    <div className="v50-wallet-search"><label>{ar?"البحث في تذاكري":"Rechercher mes billets"}<input type="search" value={walletQuery} onChange={e=>setWalletQuery(e.target.value)} placeholder={ar?"فعالية، مدينة، مرجع":"Événement, ville, référence"}/></label><span role="status">{orders.length} {ar?"حجز":"réservation(s)"}</span></div>
     {error&&<p className="customer-error" role="alert">{error}</p>}
-    {!orders.length?<section className="customer-empty"><Ticket size={42}/><h2>{t.empty}</h2><p>{t.emptyText}</p><Link href={'/'+locale+'#events'} className="btn">{t.browse}</Link></section>:
+    {!orders.length?<section className="customer-empty"><Ticket size={42}/><h2>{walletQuery.trim()?(ar?"لا توجد نتائج":"Aucun résultat"):t.empty}</h2><p>{walletQuery.trim()?(ar?"جرّب بحثاً آخر":"Essayez un autre terme."):t.emptyText}</p><Link href={'/'+locale+'#events'} className="btn">{t.browse}</Link></section>:
     <div className="customer-orders">{orders.map(o=><article className="customer-order" id={'order-'+o.id} key={o.id}>
      <div className="customer-order-cover"><Image src={o.event.image} alt="" fill sizes="(max-width:700px) 100vw, 220px" className="cover"/><span className={'customer-status '+o.status}>{o.refundStatus?refundLabel(o.refundStatus,locale):statusText(o.status)}</span></div>
      <div className="customer-order-content"><h2>{o.event.title[locale]}</h2>{o.status!=='cancelled'&&o.event.status==='published'&&o.event.date>=data.today&&<span className="wallet-countdown">{o.event.date===data.today?(ar?'اليوم':'Aujourd’hui'):(ar?'بعد ':'Dans ')+Math.round((Date.parse(o.event.date)-Date.parse(data.today))/86400000)+(ar?' يوم':' j')}</span>}<div className="customer-event-meta"><span><CalendarDays size={15}/>{formatDate(o.event.date,locale)}</span><span><MapPin size={15}/>{o.event.city[locale]} · {o.event.venue[locale]}</span></div><div className="customer-order-info"><div><small>{t.reference}</small><code dir="ltr">{o.id}</code></div><div><small>{t.quantity}</small><strong>{activeQuantity(o)} / {o.quantity} · {o.category?.[locale]??'Standard'}</strong></div><div><small>{t.total}</small><strong>{money(o.amount)}</strong>{o.refundedAmount? <small>{ar?'تم الاسترجاع':'Remboursé'} : {money(o.refundedAmount)}</small>:null}{o.refundPendingAmount? <small>{ar?'استرجاع قيد الانتظار':'À rembourser'} : {money(o.refundPendingAmount)}</small>:null}{o.promoCode&&<small>{o.promoCode} · −{money(o.discount??0)}</small>}</div></div>

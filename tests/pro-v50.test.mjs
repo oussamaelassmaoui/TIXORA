@@ -1,0 +1,26 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
+import ts from 'typescript';
+const require=createRequire(import.meta.url);
+const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
+function load(p,imports={}){const m={exports:{}};new Function('require','module','exports',ts.transpile(read(p),{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}))(x=>imports[x]??require(x),m,m.exports);return m.exports;}
+const d=load('src/lib/discovery.ts');
+const a={id:'a',date:'2027-01-02',price:120,remaining:3},b={id:'b',date:'2027-01-03',price:220,remaining:1},c={id:'c',date:'2027-01-04',price:0,remaining:0};
+const events=[a,b,c];
+assert.deepEqual(d.filterDiscovery(events,{...d.defaultDiscovery,date:'2027-01-02',dateTo:'2027-01-03',sort:'price-desc'},true),[b,a]);
+assert.deepEqual(d.filterDiscovery(events,{...d.defaultDiscovery,date:'2027-01-02'},true),[a]);
+assert.deepEqual(d.filterDiscovery(events,{...d.defaultDiscovery,dateTo:'2027-01-03'},true),[a,b]);
+assert.deepEqual(events,[a,b,c]);
+const {walletSearch}=load('src/lib/customer.ts');
+const order={id:'abc-123',event:{title:{fr:'Festival Été',ar:'مهرجان'},city:{fr:'Rabat',ar:'الرباط'},venue:{fr:'Théâtre',ar:'مسرح'}}};
+assert.equal(walletSearch(order,'ete'),true);assert.equal(walletSearch(order,'الرباط'),true);assert.equal(walletSearch(order,'ABC-123'),true);assert.equal(walletSearch(order,'autre'),false);
+const report=load('src/lib/pro-report.ts',{'./admin':{total:o=>o.quantity*o.unitPrice-(o.refundedAmount??0)}});
+const paid=(date,amount,refund=0)=>({status:'paid',paidDate:date,quantity:1,unitPrice:amount,refundedAmount:refund});
+assert.deepEqual(report.periodSales([paid('2026-12-30',100,20),paid('2026-12-24',50),paid('2026-12-23',30),paid('2026-12-17',20),paid('2026-12-16',20),paid('2026-12-31',999),{...paid('2026-12-30',400),status:'pending'}],'2026-12-30',7),{current:130,previous:50});
+assert.equal(report.csvText([['=CMD()','  +1','normal "quote"',-10,null]]),'\ufeff"\'=CMD()";"\'  +1";"normal ""quote""";"-10";""');
+assert.match(read('src/components/admin/dashboard.tsx'),/section==='security'&&user.role==='admin'/);
+assert.match(read('src/components/admin/scanner-workspace.tsx'),/feedback.play\(response.result\)/);
+assert.match(read('src/components/home.tsx'),/onSubmit={reserve}/);
+assert.match(read('src/components/customer-account.tsx'),/setWalletQuery\(''\);void refresh/);
+console.log('V50: date range, sorting, wallet search FR/AR, period boundary, financial CSV escaping and protected operations UI PASS');

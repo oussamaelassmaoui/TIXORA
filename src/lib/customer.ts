@@ -31,3 +31,8 @@ export function customerActivity(orders:readonly CustomerOrder[],today:string){
   return {key:order.id+':'+state,order,state};
  });
 }
+
+export function walletSearch(order:CustomerOrder,query:string){
+ const normalize=(value:string)=>value.normalize('NFD').replace(/\p{M}/gu,'').toLocaleLowerCase();
+ return normalize([order.id,order.event.title.fr,order.event.title.ar,order.event.city.fr,order.event.city.ar,order.event.venue.fr,order.event.venue.ar].join(' ')).includes(normalize(query.trim()));
+}

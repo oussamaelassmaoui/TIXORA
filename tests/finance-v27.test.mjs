@@ -11,6 +11,7 @@ function load(file,imports={}){
  return m.exports;
 }
 const finance=load('../src/lib/finance.ts');
+const reportHelpers=load('../src/lib/pro-report.ts',{'./admin':{total:()=>{throw Error('not expected in finance render')}}});
 for(const [value,result] of [['0',0],['10',1000],['10.25',1025],['10,2',1020],['100',10000],['100.01',null],['1.001',null],['1e1',null],['-1',null],['',null],['Infinity',null]])assert.equal(finance.decimalHundredths(value,10000),result);
 assert.equal(finance.decimalHundredths('0.01',100000000000000),1);
 assert.equal(finance.decimalHundredths('1000000000000.00',100000000000000),100000000000000);
@@ -22,12 +23,13 @@ function render(admin,locale,report=r){
  // Inject read-only fixture state for a static render; no network or production data.
  let i=0;const fixture=[[report],report.id,report,false,false,'','',0,'10','to_organizer','','','',false,'',''];
  const mockedReact={...React,useState:()=>[fixture[i++],()=>{}],useEffect:()=>{},useRef:()=>({current:false})};
- const Panel=load('../src/components/admin/finance-panel.tsx',{react:mockedReact,'@/lib/finance':finance,'@/lib/api':{api:()=>{throw Error('not expected')}}}).default;
+ const Panel=load('../src/components/admin/finance-panel.tsx',{react:mockedReact,'@/lib/finance':finance,'@/lib/pro-report':reportHelpers,'@/lib/api':{api:()=>{throw Error('not expected')}}}).default;
  return renderToStaticMarkup(React.createElement(Panel,{admin,locale}));
 }
 const admin=render(true,'fr'),partner=render(false,'fr'),ar=render(false,'ar');
 assert.ok(admin.includes('Enregistrer le taux')&&admin.includes('Enregistrer le règlement'));
 assert.ok(!partner.includes('Enregistrer le taux')&&!partner.includes('Enregistrer le règlement'));
+assert.ok(partner.includes('Synthèse financière'));
 assert.ok(partner.includes('Part du collaborateur')&&partner.includes('Plafond théorique restant'));
 assert.ok(ar.includes('حصة المنظم'));
 assert.ok(!render(true,'fr',{...r,rateLocked:true}).includes('Enregistrer le taux'));

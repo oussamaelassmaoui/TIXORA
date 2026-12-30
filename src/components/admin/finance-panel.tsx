@@ -1,4 +1,5 @@
 'use client';
+import {downloadCsv} from '@/lib/pro-report';
 import {useState,useEffect,useRef,type FormEvent} from 'react';
 import {Wallet,RefreshCw,AlertTriangle,ArrowDownToLine} from 'lucide-react';
 import {api} from '@/lib/api';
@@ -83,6 +84,11 @@ export default function FinancePanel({locale,admin}:{locale:Locale;admin:boolean
   {loading&&!current&&<p role="status">{tr('Chargement…','جاري التحميل…')}</p>}
   {!loading&&!current&&!error&&<p className="a-muted">{tr('Aucun événement de collaborateur disponible.','لا توجد فعالية للمنظمين.')}</p>}
   {current&&<>
+   <section className="a-panel"><div className="a-panel-head"><div><h2>{tr('Synthèse financière','ملخص مالي')}</h2><p>{tr('Montants issus du rapport serveur, y compris les plafonds théoriques.','مبالغ التقرير من الخادم، بما فيها السقوف النظرية.')}</p></div><button className="a-secondary" type="button" onClick={()=>downloadCsv('TIXORA-finance-'+current.id+'.csv',[
+    ['Événement',current.title[locale]],['Devise','MAD'],['Date',current.date],['Indicateur','Montant MAD'],
+    ...([['Ventes encaissées',current.grossCents],['Remboursements confirmés',current.refundedCents],['Remboursements en attente',current.pendingRefundCents],['Frais d’annulation confirmés',current.cancellationFeeCents??0],['Net',current.netCents],['Commission',current.commissionCents],['Part organisateur',current.organizerShareCents],['Enregistré TIXORA',current.platformRecordedCents],['Enregistré organisateur',current.organizerRecordedCents],['Plafond théorique TIXORA',current.platformRoomCents],['Plafond théorique organisateur',current.organizerRoomCents]] as [string,number|null][]).map(([name,cents])=>[name,cents===null?null:cents/100]),
+    ['Note','Les plafonds ne constituent ni une dette réelle ni un solde bancaire.']
+   ])}><ArrowDownToLine size={16}/>CSV {tr('synthèse','ملخص')}</button></div></section>
    <div className="a-finance-grid">
     {[[tr('Ventes encaissées','المبيعات المحصلة'),current.grossCents],[tr('Remboursements confirmés','المبالغ المسترجعة'),current.refundedCents],[tr('Remboursements en attente','استرجاعات قيد الانتظار'),current.pendingRefundCents],[tr('Frais d’annulation confirmés (inclus dans le net)','رسوم الإلغاء المؤكدة (ضمن الصافي)'),current.cancellationFeeCents??0],[tr('Frais d’annulation en attente','رسوم الإلغاء قيد الانتظار'),current.pendingCancellationFeeCents??0],[tr('Recettes nettes','المداخيل الصافية'),current.netCents],[tr('Commission TIXORA','عمولة تيكسورا'),current.commissionCents],[tr('Part du collaborateur','حصة المنظم'),current.organizerShareCents]].map(([label,value],i)=><div className="a-panel a-finance-metric" key={i}><span>{label}</span><strong><bdi>{money(value as number|null)}</bdi></strong></div>)}
    </div>

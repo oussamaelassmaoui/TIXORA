@@ -677,3 +677,24 @@ body{word-break:normal;overflow-wrap:break-word}
 }
 .notification-bell{position:relative}
 .notification-dot{position:absolute;inset-block-start:-6px;inset-inline-end:-6px;min-width:19px;height:19px;border-radius:999px;background:#d5c0ff;color:#1a1228;border:2px solid #15121d;display:grid;place-items:center;padding-inline:3px;font-size:10px;font-weight:800;line-height:1;white-space:nowrap}
+
+/* V43–V50: accessible, responsive incremental improvements. */
+.v50-step-progress{display:flex;align-items:center;gap:12px;color:#c5b9df;font-size:.82rem;margin:0 0 10px}
+.v50-step-progress progress{flex:1;min-width:0;height:6px}
+.v50-step-progress progress,.v50-fill progress{accent-color:#ad91f7}
+.v50-review{display:grid;gap:8px;padding:12px;border:1px solid #41354e;border-radius:12px;background:#211a2d;min-width:0}
+.v50-review div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px}
+.v50-review dd{margin:0;overflow-wrap:anywhere;min-width:0}
+.v50-count{font-size:.85rem;color:#b9b0c8;margin:8px 0 14px}
+.v50-wallet-search,.v50-event-filters{display:flex;flex-wrap:wrap;align-items:end;gap:12px;margin:14px 0}
+.v50-wallet-search label,.v50-event-filters label{display:grid;gap:6px;flex:1;min-width:0}
+.v50-wallet-search input,.v50-event-filters select{width:100%;min-width:0;min-height:44px;padding:9px 12px;color:#f3edf9;background:#17131f;border:1px solid #493e57;border-radius:9px;font-size:16px}
+.v50-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(125px,100%),1fr));gap:10px;margin:14px 0}
+.v50-kpis>div{border:1px solid #40364b;border-radius:12px;padding:12px;min-width:0;background:#17151f;display:grid;gap:8px}
+.v50-kpis small{color:#b9b0c8;overflow-wrap:normal}
+.v50-kpis strong{font-size:1.12rem;overflow-wrap:break-word;font-variant-numeric:tabular-nums}
+.v50-fill{display:grid;gap:6px;min-width:72px}.v50-fill progress{width:100%;height:6px}
+.v50-operations{margin-bottom:18px}
+.premium-filters{grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr))}
+@media(max-width:520px){.v50-review div{display:grid}.v50-wallet-search,.v50-event-filters{align-items:stretch;flex-direction:column}.premium-filters{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:360px){.premium-filters{grid-template-columns:1fr}}

@@ -2,34 +2,31 @@ name: TIXORA - Deploy Serv00
 
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "check = verification only; deploy = update production"
+        type: choice
+        options:
+          - check
+          - deploy
+        default: check
+      allow_migrations:
+        description: "Authorize reviewed new Laravel migrations (after backup)"
+        type: boolean
+        default: false
+      allow_node_dependency_changes:
+        description: "Confirm server Node dependencies have been reviewed and updated if necessary"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
+concurrency:
+  group: tixora-serv00-production
+  cancel-in-progress: false
+
 jobs:
-  test-ssh:
+  deploy:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-
-    steps:
-      - name: Configure SSH
-        env:
-          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
-          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
-        run: |
-          mkdir -p ~/.ssh
-          chmod 700 ~/.ssh
-          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/tixora
-          chmod 600 ~/.ssh/tixora
-          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          chmod 600 ~/.ssh/known_hosts
-
-      - name: Test Serv00 connection
-        env:
-          SSH_HOST: ${{ secrets.SSH_HOST }}
-          SSH_USER: ${{ secrets.SSH_USER }}
-        run: |
-          ssh -i ~/.ssh/tixora \
-            -o BatchMode=yes \
-            -o StrictHostKeyChecking=yes \
-            "$SSH_USER@$SSH_HOST" \
-            'echo "SSH CONNECTION OK"; whoami; node24 -v; php -v'

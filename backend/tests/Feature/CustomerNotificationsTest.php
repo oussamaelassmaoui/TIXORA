@@ -44,6 +44,49 @@ class CustomerNotificationsTest extends TestCase {
   $der=hex2bin('3006020101020102');
   $this->assertSame(str_repeat("\0",31)."\x01".str_repeat("\0",31)."\x02",CustomerWebPush::joseSignature($der));
  }
+ public function test_push_preview_is_private_and_returns_only_current_delivery_kind(): void {
+  $own=$this->order('a@example.test');$ha=$this->session('a@example.test');$other=$this->session('b@example.test');
+  $secondSession=$this->session('a@example.test');
+  $device=hash('sha256','fixture-device');$sessionHash=hash('sha256',substr($ha['Authorization'],7));$owner=CustomerNotifications::recipient('a@example.test');
+  DB::table('customer_push_subscriptions')->insert(['id'=>$device,'recipient'=>$owner,'session_hash'=>$sessionHash,'endpoint'=>'fixture-encrypted-endpoint','created_at'=>now()]);
+  CustomerNotifications::record($own,'payment_confirmed');
+  $path='/api/customer/notifications/push/preview';
+  $this->postJson($path,['device'=>$device])->assertUnauthorized();
+  $this->postJson($path,['device'=>$device],$other)->assertNotFound();
+  $this->postJson($path,['device'=>$device],$secondSession)->assertNotFound();
+  $this->postJson($path,['device'=>str_repeat('0',64)],$ha)->assertNotFound();
+  $this->postJson($path,['device'=>'invalid'], $ha)->assertUnprocessable();
+  $this->postJson($path,['device'=>$device],$ha)->assertOk()->assertExactJson(['kind'=>'payment_confirmed']);
+  // Reading the notice clears the eligible preview, without deleting history.
+  $this->postJson('/api/customer/notifications/read-all',[],$ha)->assertOk();
+  $this->postJson($path,['device'=>$device],$ha)->assertOk()->assertExactJson(['kind'=>null]);
+  $this->postJson('/api/customer/logout',[],$ha)->assertOk();
+  $this->postJson($path,['device'=>$device],$ha)->assertUnauthorized();
+ }
+ public function test_dismissal_is_private_persistent_and_preserves_deduplication(): void {
+  $a=$this->order('a@example.test');$b=$this->order('b@example.test');
+  $ha=$this->session('a@example.test');$hb=$this->session('b@example.test');
+  CustomerNotifications::record($a,'reservation_created');
+  CustomerNotifications::record($a,'payment_confirmed');
+  CustomerNotifications::record($b,'reservation_created');
+  $first=$this->getJson('/api/customer/notifications',$ha)->assertJsonCount(2,'items')->json('items.0.id');
+  $other=$this->getJson('/api/customer/notifications',$hb)->json('items.0.id');
+  $this->postJson('/api/customer/notifications/dismiss-all',[])->assertUnauthorized();
+  $this->postJson('/api/customer/notifications/dismiss',['id'=>$other],$ha)->assertNotFound();
+  $this->postJson('/api/customer/notifications/dismiss',['id'=>$first],$ha)->assertOk();
+  $this->postJson('/api/customer/notifications/dismiss',['id'=>$first],$ha)->assertOk();
+  $this->getJson('/api/customer/notifications',$ha)->assertJsonCount(1,'items')->assertJsonPath('unread',1);
+  $this->postJson('/api/customer/notifications/dismiss-all',[],$ha)->assertOk();
+  $this->getJson('/api/customer/notifications',$this->session('a@example.test'))->assertJsonCount(0,'items')->assertJsonPath('unread',0);
+  $this->getJson('/api/customer/notifications/count',$hb)->assertJsonPath('unread',1);
+  CustomerNotifications::record($a,'reservation_created');
+  CustomerNotifications::record($a,'payment_confirmed');
+  $this->getJson('/api/customer/notifications',$ha)->assertJsonCount(0,'items');
+  $this->assertSame(2,DB::table('customer_notifications')->where('order_id',$a->id)->whereNotNull('dismissed_at')->count());
+  $this->assertDatabaseHas('orders',['id'=>$a->id]);
+  CustomerNotifications::record($a,'reservation_cancelled');
+  $this->getJson('/api/customer/notifications',$ha)->assertJsonCount(1,'items')->assertJsonPath('unread',1);
+ }
  public function test_new_reservation_creates_one_notification(): void {
   $o=$this->order('first@example.test');$e=DB::table('events')->where('id',$o->event_id)->first();
   $response=$this->postJson('/api/orders',['eventId'=>$e->id,'customer'=>'Client','email'=>'a@example.test','quantity'=>1,'requestId'=>str_repeat('a',64)])->assertCreated();

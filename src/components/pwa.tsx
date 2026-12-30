@@ -50,6 +50,23 @@ export function PwaProvider({locale,children,pro=false}:{locale:Locale;children:
       display.removeEventListener('change',syncDisplay);
     };
   },[pro]);
+  // Save only the public UI language, not account information. Update on
+  // language navigation, new worker activation and when this tab becomes visible.
+  useEffect(()=>{
+    if(pro||!window.isSecureContext||!('serviceWorker' in navigator))return;
+    let alive=true;
+    const sync=()=>{
+      if(!alive||document.visibilityState!=='visible')return;
+      void navigator.serviceWorker.getRegistration('/').then(registration=>{
+        if(alive&&document.visibilityState==='visible')registration?.active?.postMessage({type:'TIXORA_PUSH_LOCALE',locale});
+      }).catch(()=>{});
+    };
+    void navigator.serviceWorker.ready.then(()=>sync()).catch(()=>{});
+    navigator.serviceWorker.addEventListener('controllerchange',sync);
+    document.addEventListener('visibilitychange',sync);
+    sync();
+    return()=>{alive=false;navigator.serviceWorker.removeEventListener('controllerchange',sync);document.removeEventListener('visibilitychange',sync);};
+  },[locale,pro]);
   return <PwaContext.Provider value={{ready,installed,online,ios,prompt,clearPrompt:()=>setPrompt(null)}}>
     {!online&&<div className="pwa-offline-notice" role="status"><WifiOff size={18} aria-hidden="true"/>{pro?(locale==='ar'?'لا يوجد اتصال بالإنترنت. يلزم الاتصال للتحقق من التذاكر وإدارة الفعاليات.':'Hors connexion. Internet est nécessaire pour le contrôle des billets et la gestion des événements.'):(locale==='ar'?'لا يوجد اتصال بالإنترنت. يلزم الاتصال للتحقق من التذاكر والحجوزات.':'Hors connexion. Internet est nécessaire pour vérifier les billets et les réservations.')}</div>}
     {children}

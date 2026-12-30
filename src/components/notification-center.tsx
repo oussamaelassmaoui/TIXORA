@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import {Bell,BellOff,Check,CheckCheck,CalendarDays,Ticket,RefreshCw,Wallet,Info} from 'lucide-react';
+import {Bell,BellOff,Check,CheckCheck,CalendarDays,Ticket,RefreshCw,Wallet,Info,Trash2} from 'lucide-react';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {api,ApiError} from '@/lib/api';
 import type {Locale} from '@/lib/events';
@@ -45,6 +45,7 @@ export function NotificationBell({locale}:{locale:Locale}){
 export default function NotificationCenter({locale,onOrder,onUnauthorized}:{locale:Locale;onOrder:(id:string)=>void;onUnauthorized:()=>void}){
  const ar=locale==='ar',tr=(fr:string,a:string)=>ar?a:fr;
  const [data,setData]=useState<Notices|null>(null),[page,setPage]=useState(1),[error,setError]=useState(false),[busy,setBusy]=useState(false);
+ const [confirmClear,setConfirmClear]=useState(false);
  const [push,setPush]=useState<PushConfig|null>(null),[pushAvailable,setPushAvailable]=useState(false),[enabled,setEnabled]=useState(false),[pushMessage,setPushMessage]=useState(''),[pushBusy,setPushBusy]=useState(false);
  const alive=useRef(true),version=useRef(0),mutation=useRef(false);
  const unauthorized=useRef(onUnauthorized);
@@ -78,6 +79,14 @@ export default function NotificationCenter({locale,onOrder,onUnauthorized}:{loca
   catch(e){if(alive.current){setError(true);if(e instanceof ApiError&&e.status===401)unauthorized.current();}return false;}
   finally{mutation.current=false;if(alive.current)setBusy(false);}
  }
+ async function dismiss(id?:string){
+  if(mutation.current)return;mutation.current=true;setBusy(true);version.current++;
+  try{
+   await api('customer/notifications/'+(id?'dismiss':'dismiss-all'),'POST',id?{id}:{});
+   if(alive.current){setConfirmClear(false);setPage(1);await load(1);}
+  }catch(e){if(alive.current){setError(true);if(e instanceof ApiError&&e.status===401)unauthorized.current();}}
+  finally{mutation.current=false;if(alive.current)setBusy(false);}
+ }
  async function togglePush(){
   if(pushBusy||!push?.publicKey||!supported())return;
   setPushBusy(true);setPushMessage('');
@@ -103,10 +112,11 @@ export default function NotificationCenter({locale,onOrder,onUnauthorized}:{loca
  return <details className="wallet-activity notification-center" id="activite">
   <summary><Bell size={20}/><strong>{tr('Centre de notifications','مركز الإشعارات')}</strong>{data&&<span className={data.unread?'notice-count active':'notice-count'}>{data.unread} {tr('non lues','غير مقروءة')}</span>}</summary>
   <div className="wallet-activity-content">
-   <div className="notification-toolbar"><button type="button" className="customer-secondary" onClick={()=>void load(page)} disabled={busy}><RefreshCw size={16}/>{tr('Actualiser','تحديث')}</button><button type="button" className="customer-secondary" disabled={busy||!data?.unread} onClick={()=>void mark()}><CheckCheck size={17}/>{tr('Tout marquer comme lu','تحديد الكل كمقروء')}</button></div>
+   <div className="notification-toolbar"><button type="button" className="customer-secondary" onClick={()=>void load(page)} disabled={busy}><RefreshCw size={16}/>{tr('Actualiser','تحديث')}</button><button type="button" className="customer-secondary" disabled={busy||!data?.unread} onClick={()=>void mark()}><CheckCheck size={17}/>{tr('Tout marquer comme lu','تحديد الكل كمقروء')}</button><button type="button" className="customer-secondary notice-delete" disabled={busy||!data?.items.length} onClick={()=>setConfirmClear(true)}><Trash2 size={16}/>{tr('Tout supprimer','حذف الكل')}</button></div>
+   {confirmClear&&<div className="notification-clear-confirm" role="group" aria-label={tr('Confirmer la suppression','تأكيد الحذف')}><strong>{tr('Supprimer toutes les notifications ?','حذف جميع الإشعارات؟')}</strong><p>{tr('Les notifications seront retirées de votre compte. Vos réservations et vos billets restent inchangés.','ستزال الإشعارات من حسابك. لن تتغير الحجوزات والتذاكر.')}</p><div className="notification-toolbar"><button type="button" className="customer-secondary" disabled={busy} onClick={()=>setConfirmClear(false)}>{tr('Annuler','إلغاء')}</button><button type="button" className="customer-secondary notice-delete" disabled={busy} onClick={()=>void dismiss()}><Trash2 size={16}/>{tr('Confirmer la suppression','تأكيد الحذف')}</button></div></div>}
    {error?<p role="alert">{tr('Notifications indisponibles. Réessayez.','الإشعارات غير متاحة. حاول مجدداً.')}</p>:!data?<p role="status">{tr('Chargement…','جاري التحميل…')}</p>:data.items.length===0?<div className="notification-empty"><BellOff size={24}/><p>{tr('Aucune notification pour le moment.','لا توجد إشعارات حالياً.')}</p></div>:data.items.map(n=>{
     const Icon=n.kind.startsWith('event_')?CalendarDays:n.kind.startsWith('refund_')?Wallet:Ticket;
-    return <article key={n.id} className={'wallet-notice '+(!n.readAt?'unread':'')}><span className="notice-icon"><Icon size={20}/></span><div className="notice-copy"><strong>{msg(n.kind,locale)}</strong><span>{n.title?.[locale]}</span><time dateTime={n.createdAt}>{new Intl.DateTimeFormat(ar?'ar-MA':'fr-MA',{dateStyle:'medium',timeStyle:'short',timeZone:'Africa/Casablanca'}).format(new Date(n.createdAt))}</time></div><div className="notice-actions">{!n.readAt&&<button type="button" className="customer-secondary" disabled={busy} onClick={()=>void mark(n.id)} aria-label={tr('Marquer comme lu','تحديد كمقروء')}><Check size={15}/></button>}<button type="button" className="customer-secondary" disabled={busy} onClick={async()=>{if(n.readAt||await mark(n.id))onOrder(n.orderId);}}>{tr('Voir','عرض')}</button></div></article>;
+    return <article key={n.id} className={'wallet-notice '+(!n.readAt?'unread':'')}><span className="notice-icon"><Icon size={20}/></span><div className="notice-copy"><strong>{msg(n.kind,locale)}</strong><span>{n.title?.[locale]}</span><time dateTime={n.createdAt}>{new Intl.DateTimeFormat(ar?'ar-MA':'fr-MA',{dateStyle:'medium',timeStyle:'short',timeZone:'Africa/Casablanca'}).format(new Date(n.createdAt))}</time></div><div className="notice-actions">{!n.readAt&&<button type="button" className="customer-secondary" disabled={busy} onClick={()=>void mark(n.id)} aria-label={tr('Marquer comme lu','تحديد كمقروء')}><Check size={15}/></button>}<button type="button" className="customer-secondary" disabled={busy} onClick={async()=>{if(n.readAt||await mark(n.id))onOrder(n.orderId);}}>{tr('Voir','عرض')}</button><button type="button" className="customer-secondary notice-delete" disabled={busy} onClick={()=>void dismiss(n.id)} aria-label={tr('Supprimer cette notification','حذف هذا الإشعار')} title={tr('Supprimer','حذف')}><Trash2 size={16}/></button></div></article>;
    })}
    {data&&(page>1||data.hasMore)&&<div className="notification-toolbar"><button type="button" className="customer-secondary" disabled={page===1||busy} onClick={()=>setPage(p=>p-1)}>{tr('Précédent','السابق')}</button><span>{page}</span><button type="button" className="customer-secondary" disabled={!data.hasMore||busy} onClick={()=>setPage(p=>p+1)}>{tr('Suivant','التالي')}</button></div>}
    <div className="notification-push"><Info size={18}/><div><strong>{tr('Alertes sur cet appareil','تنبيهات على هذا الجهاز')}</strong><small>{!pushAvailable?tr('Navigateur non compatible. Sur iOS, installez la PWA sur l’écran d’accueil.','المتصفح غير متوافق. على iOS ثبّت التطبيق على الشاشة الرئيسية.'):!push?.publicKey?tr('Les alertes push ne sont pas encore configurées sur le serveur.','لم يتم إعداد التنبيهات الفورية على الخادم بعد.'):tr('Optionnel · aucune donnée de billet dans les alertes.','اختياري · لا تظهر بيانات التذاكر في التنبيهات.')}</small></div>{pushAvailable&&push?.publicKey&&<button type="button" className="customer-secondary" disabled={pushBusy} onClick={()=>void togglePush()}>{enabled?tr('Désactiver','إيقاف'):tr('Activer','تفعيل')}</button>}</div>

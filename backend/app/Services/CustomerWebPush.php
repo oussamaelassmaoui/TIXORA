@@ -74,7 +74,7 @@ final class CustomerWebPush {
   DB::table('customer_push_subscriptions')->whereNotIn('session_hash',DB::table('customer_sessions')->where('expires_at','>',time())->select('token_hash'))->delete();
   $rows=DB::table('customer_push_deliveries as d')->join('customer_push_subscriptions as s','s.id','=','d.subscription_id')
    ->join('customer_notifications as n','n.id','=','d.notification_id')
-   ->whereNull('n.read_at')->where('n.created_at','>=',now()->subDay())
+   ->whereNull('n.read_at')->whereNull('n.dismissed_at')->where('n.created_at','>=',now()->subDay())
    ->whereNull('d.sent_at')->where('d.attempts','<',4)->where('d.available_at','<=',now())
    ->orderBy('d.id')->limit(40)->get(['d.id','d.subscription_id','d.attempts','s.endpoint','s.session_hash']);
   foreach($rows->groupBy('subscription_id')->take(8) as $batch){

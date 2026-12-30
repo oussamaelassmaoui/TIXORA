@@ -148,3 +148,12 @@
 .notification-push>div{flex:1 1 170px;min-width:0;display:grid;gap:4px}
 .notification-empty{display:grid;justify-items:center;gap:8px;color:#b5a8c8;padding:20px}
 @media(max-width:480px){.notification-center .wallet-notice{grid-template-columns:32px minmax(0,1fr)}.notice-actions{grid-column:2}.notification-toolbar .customer-secondary{font-size:12px}.notification-push>svg{display:none}}
+
+
+/* V41.1 — personal notification dismissal, without affecting tickets. */
+.notification-center .notice-delete{color:#ffb0bc;border-color:#65414d;background:#34242f}
+.notification-center .notice-delete:hover:not(:disabled){background:#512b3b;border-color:#da7e96}
+.notification-center .notice-delete:disabled{opacity:.48}
+.notification-clear-confirm{padding:12px;border:1px solid #65414d;border-radius:10px;background:#251b25;display:grid;gap:9px;max-width:100%}
+.notification-clear-confirm p{font-size:13px;color:#c8b5c5}
+@media(max-width:480px){.notification-center .notice-actions{grid-column:2;display:flex;flex-wrap:wrap}.notification-center .notice-actions .customer-secondary:has(svg){min-width:40px;min-height:40px;width:auto}.notification-center .notice-actions .customer-secondary:not(:has(svg)){flex:1 1 80px;width:auto}}

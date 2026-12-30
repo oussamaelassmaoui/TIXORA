@@ -35,7 +35,10 @@ Route::prefix('customer')->group(function () {
         Route::get('/count','count')->middleware('throttle:60,1');
         Route::post('/read','read')->middleware('throttle:60,1');
         Route::post('/read-all','readAll')->middleware('throttle:20,1');
+        Route::post('/dismiss','dismiss')->middleware('throttle:60,1');
+        Route::post('/dismiss-all','dismissAll')->middleware('throttle:20,1');
         Route::get('/push','pushConfig')->middleware('throttle:30,1');
+        Route::post('/push/preview','pushPreview')->middleware('throttle:30,1');
         Route::post('/push/subscribe','subscribe')->middleware('throttle:10,1');
         Route::post('/push/unsubscribe','unsubscribe')->middleware('throttle:10,1');
     });

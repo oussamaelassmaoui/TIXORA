@@ -30,3 +30,350 @@ jobs:
   deploy:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      TIXORA_STANDALONE: "1"
+      LARAVEL_API_URL: https://api.osm.serv00.net/api
+      EVENTORA_PUBLIC_ORIGIN: https://tixora.osm.serv00.net
+      TIXORA_SITE_URL: https://tixora.osm.serv00.net
+      EVENTORA_SECURE_COOKIE: "true"
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - name: Checkout exact commit
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Configure Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Build Next.js standalone
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci
+          npm run typecheck
+          npm run build
+          stage=.next/standalone
+          test -f "$stage/server.js"
+          test -f "$stage/package.json"
+          test -d "$stage/node_modules"
+          mkdir -p "$stage/public" "$stage/.next/static"
+          cp -a public/. "$stage/public/"
+          cp -a .next/static/. "$stage/.next/static/"
+          # Refuse accidentally copied environment files (examples are harmless).
+          if [ -n "$(find "$stage" -type f -name '.env*' ! -name '.env.example' -print -quit)" ]; then
+            echo "::error::A private environment file was included in standalone."
+            exit 1
+          fi
+          release="${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
+          printf '%s\n' "$GITHUB_SHA" > "$stage/public/_tixora-release-$release.txt"
+          umask 077
+          tar -czf "$RUNNER_TEMP/tixora-$release.tar.gz" -C "$stage" .
+          ls -lh "$RUNNER_TEMP/tixora-$release.tar.gz"
+
+      - name: Configure verified SSH
+        shell: bash
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          test -n "$SSH_PRIVATE_KEY"
+          test -n "$SSH_KNOWN_HOSTS"
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' > "$HOME/.ssh/tixora"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" | tr -d '\r' > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/tixora" "$HOME/.ssh/known_hosts"
+
+      - name: Transfer and run deployment
+        shell: bash
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          MODE: ${{ inputs.mode }}
+          ALLOW_MIGRATIONS: ${{ inputs.allow_migrations }}
+          ALLOW_NODE_CHANGES: ${{ inputs.allow_node_dependency_changes }}
+        run: |
+          set -euo pipefail
+          test -n "$SSH_HOST"
+          test -n "$SSH_USER"
+          release="${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
+          args=(-i "$HOME/.ssh/tixora" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=4)
+          ssh "${args[@]}" "$SSH_USER@$SSH_HOST" 'mkdir -p "$HOME/.tixora-deploy" && chmod 700 "$HOME/.tixora-deploy"'
+          scp "${args[@]}" "$RUNNER_TEMP/tixora-$release.tar.gz" "$SSH_USER@$SSH_HOST:~/.tixora-deploy/tixora-$release.tar.gz"
+          ssh "${args[@]}" "$SSH_USER@$SSH_HOST" sh -s -- "$GITHUB_SHA" "$release" "$MODE" "$ALLOW_MIGRATIONS" "$ALLOW_NODE_CHANGES" <<'REMOTE'
+          set -eu
+          umask 022
+          commit=$1
+          release=$2
+          mode=$3
+          allow_migrations=$4
+          allow_node_changes=$5
+          case "$release" in ''|*[!0-9_]*) exit 2;; esac
+          case "$commit" in ''|*[!0-9a-f]*) exit 2;; esac
+          test "${#commit}" -eq 40
+          case "$mode" in check|deploy) ;; *) exit 2;; esac
+          case "$allow_migrations" in true|false) ;; *) exit 2;; esac
+          case "$allow_node_changes" in true|false) ;; *) exit 2;; esac
+
+          work="$HOME/.tixora-deploy"
+          repo="$HOME/domains/api.osm.serv00.net/TIXORA"
+          backend="$repo/backend"
+          front="$HOME/domains/tixora.osm.serv00.net"
+          current="$front/public_nodejs"
+          stage="$front/public_nodejs_new_ci_$release"
+          previous="$front/public_nodejs_backup_ci_$release"
+          failed="$front/public_nodejs_failed_ci_$release"
+          archive="$work/tixora-$release.tar.gz"
+          lock="$work/lock"
+          credentials="$work/mysql-$release.cnf"
+          backup="$work/backup-$release"
+          stage_created=0
+          maintenance=0
+          backend_changed=0
+          switched=0
+          success=0
+
+          fail() { echo "ERROR: $*" >&2; exit 1; }
+          health() {
+            body=$(curl -fsS --max-time 25 "$1") || return 1
+            printf '%s' "$body" | php -r '$x=json_decode(stream_get_contents(STDIN),true); exit(is_array($x)&&($x["ok"]??false)===true&&($x["application"]??"")==="TIXORA"?0:1);'
+          }
+
+          mkdir "$lock" || fail "Another deployment or a previous interrupted run holds $lock."
+          cleanup() {
+            rc=$?
+            trap - 0 HUP INT TERM
+            set +e
+            rm -f "$credentials" "$archive"
+            if [ "$success" -ne 1 ] && [ "$switched" -eq 1 ]; then
+              echo "Frontend activation failed; restoring previous frontend."
+              if [ -d "$previous" ]; then
+                if [ -e "$current" ]; then
+                  mv "$current" "$failed" || echo "ERROR: Cannot move failed frontend."
+                fi
+                if [ ! -e "$current" ]; then
+                  if mv "$previous" "$current"; then
+                    mkdir -p "$current/tmp"
+                    touch "$current/tmp/restart.txt"
+                    echo "Previous frontend restored. Laravel/database were NOT rolled back."
+                  else
+                    echo "ERROR: Restore manually from $previous"
+                  fi
+                fi
+              fi
+            fi
+            if [ "$stage_created" -eq 1 ] && [ -d "$stage" ]; then
+              rm -rf "$stage"
+            fi
+            if [ "$maintenance" -eq 1 ] && [ "$backend_changed" -eq 0 ]; then
+              echo "Backend code unchanged; attempting to exit maintenance mode."
+              if (cd "$backend" && php artisan up); then maintenance=0; fi
+            fi
+            if [ "$maintenance" -eq 1 ]; then
+              echo "IMPORTANT: Laravel may be in maintenance mode; inspect the failure before running php artisan up."
+              echo "Private backup directory: $backup"
+            fi
+            rmdir "$lock"
+            exit "$rc"
+          }
+          trap cleanup 0
+          trap 'exit 129' HUP
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
+
+          echo "=== Preflight ==="
+          for tool in git php composer node24 curl tar; do
+            command -v "$tool" >/dev/null || fail "Missing command: $tool"
+          done
+          test -d "$current" || fail "Active public_nodejs missing; restore it first."
+          test ! -L "$current" || fail "Unexpected symlink: public_nodejs."
+          test -f "$current/app.js" || fail "Existing Passenger app.js missing."
+          test -f "$current/server.js" || fail "Existing server.js missing."
+          test -f "$backend/.env" || fail "Laravel .env missing."
+          test ! -f "$backend/storage/framework/down" || fail "Laravel is already in maintenance mode."
+          test ! -e "$stage" && test ! -e "$previous" && test ! -e "$failed" || fail "Release folders already exist."
+          health https://api.osm.serv00.net/api/health || fail "Existing Laravel API is unhealthy."
+          health https://tixora.osm.serv00.net/api/health || fail "Existing frontend is unhealthy."
+
+          cd "$repo"
+          test "$(git branch --show-current)" = main || fail "Server repository is not on main."
+          test -z "$(git status --porcelain --untracked-files=no)" || fail "Server has local tracked edits. Resolve them first."
+          old=$(git rev-parse HEAD)
+          git fetch --no-tags origin main
+          test "$(git rev-parse FETCH_HEAD)" = "$commit" || fail "main changed after the build. Run workflow again."
+          git merge-base --is-ancestor "$old" "$commit" || fail "Server history is not a fast-forward."
+          echo "Current backend commit: $old"
+          echo "Target commit: $commit"
+
+          migrations=$(git diff --no-renames --name-status "$old" "$commit" -- backend/database/migrations)
+          if [ -n "$migrations" ]; then
+            printf 'Migration changes:\n%s\n' "$migrations"
+            if printf '%s\n' "$migrations" | awk '$1 != "A" {bad=1} END {exit !bad}'; then
+              fail "Existing migrations modified/deleted. Review manually before deployment."
+            fi
+            if [ "$mode" = deploy ] && [ "$allow_migrations" != true ]; then
+              fail "New migrations require allow_migrations=true after review."
+            fi
+          fi
+          # Root Node dependencies may also be used by Laravel's PDF renderer.
+          # Do not silently replace a known-working FreeBSD dependency tree.
+          if ! git diff --quiet "$old" "$commit" -- package.json package-lock.json; then
+            echo "WARNING: Root Node dependencies changed; review the Laravel PDF renderer on FreeBSD."
+            if [ "$mode" = deploy ] && [ "$allow_node_changes" != true ]; then
+              fail "Root package manifests changed. Validate/update server Node dependencies separately, then enable allow_node_dependency_changes."
+            fi
+          fi
+
+          cd "$backend"
+          current_migrations=$(php artisan migrate:status --no-ansi)
+          printf '%s\n' "$current_migrations"
+          if printf '%s\n' "$current_migrations" | grep -q Pending; then
+            echo "WARNING: Laravel already has pending migrations."
+            if [ "$mode" = deploy ] && [ "$allow_migrations" != true ]; then
+              fail "Pending migrations require explicit authorization."
+            fi
+          fi
+          # Prepare a private MySQL options file from Laravel's actual config.
+          # No credentials are printed, passed as CLI arguments or uploaded to GitHub.
+          (umask 077; php <<'PHP' > "$credentials"
+          <?php
+          require 'vendor/autoload.php';
+          $app = require 'bootstrap/app.php';
+          $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+          $conn = $app->make('db')->connection();
+          $cfg = $conn->getConfig();
+          if (!in_array($cfg['driver'] ?? '', ['mysql', 'mariadb'], true)
+              || ($cfg['database'] ?? '') !== 'm11230_tixora') {
+              fwrite(STDERR, "Unexpected database configuration; expected m11230_tixora on MySQL.\n");
+              exit(1);
+          }
+          $conn->getPdo();
+          $fields = [
+              'host' => $cfg['host'] ?? '',
+              'port' => $cfg['port'] ?? '3306',
+              'user' => $cfg['username'] ?? '',
+              'password' => $cfg['password'] ?? '',
+          ];
+          if (!empty($cfg['unix_socket'])) {
+              $fields['socket'] = $cfg['unix_socket'];
+          }
+          echo "[client]\n";
+          foreach ($fields as $key => $value) {
+              if (!is_scalar($value) || strpbrk((string)$value, "\r\n\0") !== false) {
+                  fwrite(STDERR, "Unsupported MySQL option format.\n");
+                  exit(1);
+              }
+              $value = str_replace(["\\", '"'], ["\\\\", '\\"'], (string)$value);
+              echo $key . '="' . $value . "\"\n";
+          }
+          PHP
+          )
+          chmod 600 "$credentials"
+          if command -v mysqldump >/dev/null; then
+            dump=$(command -v mysqldump)
+          elif command -v mariadb-dump >/dev/null; then
+            dump=$(command -v mariadb-dump)
+          else
+            fail "No MySQL dump utility found."
+          fi
+          # Verify dump utility works without persisting data or printing SQL.
+          "$dump" --defaults-extra-file="$credentials" --no-data --skip-lock-tables --no-tablespaces m11230_tixora > /dev/null
+          echo "MySQL backup preflight OK."
+
+          mkdir "$stage"
+          stage_created=1
+          tar -xzf "$archive" -C "$stage"
+          chmod 755 "$stage"
+          test -f "$stage/server.js"
+          test -f "$stage/package.json"
+          test -d "$stage/node_modules"
+          test -d "$stage/.next/static"
+          test -d "$stage/public"
+          test -f "$stage/public/_tixora-release-$release.txt"
+          cp -p "$current/app.js" "$stage/app.js"
+          mkdir -p "$stage/tmp"
+          cd "$stage"
+          node24 --check server.js
+          node24 --check app.js
+          node24 -e "require('next'); console.log('Next.js module OK')"
+
+          if [ "$mode" = check ]; then
+            echo "CHECK OK: no frontend activation, database migration, or backend update was performed."
+            echo "Note: real Passenger runtime and business functions still require a deployment test."
+            success=1
+            exit 0
+          fi
+
+          echo "=== Backup and backend update ==="
+          mkdir -m 700 "$backup"
+          printf '%s\n' "$old" > "$backup/backend-commit.txt"
+          cp -p "$backend/.env" "$backup/backend.env"
+          chmod 600 "$backup/backend.env"
+
+          cd "$backend"
+          maintenance=1
+          php artisan down --retry=60
+          php artisan queue:restart
+          # Allow in-flight ticket jobs (configured timeout 75s) to finish.
+          sleep 80
+          (umask 077; "$dump" --defaults-extra-file="$credentials" --single-transaction --quick --skip-lock-tables --no-tablespaces m11230_tixora > "$backup/database.sql.partial")
+          test -s "$backup/database.sql.partial" || fail "MySQL dump is empty."
+          mv "$backup/database.sql.partial" "$backup/database.sql"
+          chmod 600 "$backup/database.sql"
+          rm -f "$credentials"
+          echo "Private database backup created."
+
+          cd "$repo"
+          backend_changed=1
+          git merge --ff-only "$commit"
+          test "$(git rev-parse HEAD)" = "$commit"
+          cd "$backend"
+          composer install --no-dev --optimize-autoloader --no-interaction
+          php artisan config:clear
+          php artisan route:clear
+          php artisan view:clear
+          php artisan migrate:status --no-ansi > "$backup/migration-status.txt"
+          cat "$backup/migration-status.txt"
+          if grep -q 'Pending' "$backup/migration-status.txt"; then
+            test "$allow_migrations" = true || fail "Pending migrations were found but not authorized."
+            php artisan migrate --force
+          fi
+          php artisan migrate:status --no-ansi
+          php artisan queue:restart
+
+          echo "=== Activate frontend ==="
+          switched=1
+          mv "$current" "$previous"
+          mv "$stage" "$current"
+          stage_created=0
+          touch "$current/tmp/restart.txt"
+          if command -v devil >/dev/null; then
+            devil www restart tixora.osm.serv00.net || echo "Using Passenger restart.txt fallback."
+          fi
+          php artisan up
+          maintenance=0
+
+          echo "=== Production health checks ==="
+          attempt=0
+          while [ "$attempt" -lt 10 ]; do
+            attempt=$((attempt + 1))
+            marker=$(curl -fsS --max-time 25 "https://tixora.osm.serv00.net/_tixora-release-$release.txt" 2>/dev/null || true)
+            if [ "$marker" = "$commit" ] \
+              && health https://api.osm.serv00.net/api/health \
+              && health https://tixora.osm.serv00.net/api/health \
+              && curl -fsS --max-time 25 -o /dev/null https://tixora.osm.serv00.net/fr; then
+              success=1
+              echo "DEPLOYMENT OK. Backend and frontend health checks passed."
+              echo "Previous frontend: $previous"
+              echo "Private backup: $backup"
+              echo "Test event images, tickets, e-mails and notifications separately."
+              exit 0
+            fi
+            sleep 5
+          done
+          fail "Post-deployment health check failed. Inspect logs; automatic frontend rollback will be attempted."
+          REMOTE
